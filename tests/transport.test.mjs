@@ -88,3 +88,10 @@ test('rejects oversized data and URLs containing credentials',()=>{
  assert.equal(validateRemoteImageUrl('https://name:pass@user.uploads.dev/x.jpg'),null);
  assert.throws(()=>unpackImageResult({dataUrl:'data:image/png;base64,'+'A'.repeat(22*1024*1024)}));
 });
+
+test('storage channel reports a busy reference tab without disconnecting',async()=>{
+ const e=environment(),channel={sessionId:'a'.repeat(32)};
+ const p=requestImage('apple',{transport:'tab',channel},e);const id=e.window.posted.id;
+ e.emit({api:'perchance-bridge-companion-v2',kind:'busy',sessionId:channel.sessionId,id},e.window,e.window.location.origin);
+ await assert.rejects(p,err=>err.code==='remote-busy');assert.equal(e.handlers.size,0);
+});

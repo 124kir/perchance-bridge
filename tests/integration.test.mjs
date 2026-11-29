@@ -22,7 +22,7 @@ function setup(language='ru') {
   return el;
  }
  const mount=element(), menu=element();
- const c={extensionSettings:{perchance_bridge:{language,transport:'iframe',nativeMirror:true,styles:[{id:'mine',name:'Mine',positive:'cinematic',negative:''}],styleId:'mine'},sd:{prompts:{5:'native portrait of {{char}}'}}},
+ const c={extensionSettings:{caption:{multimodal_api:'openrouter',multimodal_model:'synthetic-vision'},perchance_bridge:{language,transport:'iframe',nativeMirror:true,styles:[{id:'mine',name:'Mine',positive:'cinematic',negative:''}],styleId:'mine'},sd:{prompts:{5:'native portrait of {{char}}'}}},
   chat:[{is_user:false,mes:'Synthetic scene'}],getCurrentChatId:()=>c.currentId,currentId:'synthetic',name2:'Synthetic',
   eventTypes:{SD_PROMPT_PROCESSING:'sd',CHARACTER_MESSAGE_RENDERED:'render'},
   eventSource:{on:(n,f)=>handlers.set(n,f),emit:async()=>{}},saveSettingsDebounced(){},addOneMessage:m=>calls.push(['message',m]),saveChat:async()=>calls.push(['save']),
@@ -36,11 +36,12 @@ function setup(language='ru') {
  const document={readyState:'loading',getElementById:id=>id==='extensions_settings2'?mount:id==='extensionsMenu'?menu:elements.get(id),createElement:()=>element(),addEventListener(){}};
  const popups=[];
  const open=()=>{calls.push(['open']);const p={closed:false,location:{href:'about:blank'},close(){this.closed=true;}};popups.push(p);return p;};
- const context={...presets,translate,openPerchanceChannel:async()=>open(),requestChatPrompt,promptTokenLimit,summarizeModelProbe,professionalCatalogue,ALLOWED_RESOLUTIONS,findImageTag,markdownImage,requestImage:(...args)=>transport(...args),SillyTavern:{getContext:()=>c},
+ const context={...presets,translate,getMultimodalCaption:async()=>{calls.push(['caption']);return 'distinctive red hair';},openPerchanceChannel:async()=>open(),requestChatPrompt,promptTokenLimit,summarizeModelProbe,professionalCatalogue,ALLOWED_RESOLUTIONS,findImageTag,markdownImage,requestImage:(...args)=>transport(...args),SillyTavern:{getContext:()=>c},
   document,window:{open,toastr:{info(){},error(){}}},AbortController,console,Blob,URL,setTimeout,
   createImageBitmap:async()=>({close(){}}),
   FileReader:class {readAsDataURL(){this.result='data:image/png;base64,AAAA';queueMicrotask(()=>this.onload());}},
   fetch:async (url,opts)=>{
+   if(url==='/synthetic-avatar')return {ok:true,blob:async()=>new Blob(['synthetic'],{type:'image/png'})};
    if(url.startsWith('data:'))return {blob:async()=>new Blob(['synthetic'],{type:'image/png'})};
    if(url==='https://user.uploads.dev/synthetic.jpg')return {ok:true,blob:async()=>new Blob(['synthetic'],{type:'image/png'})};
    calls.push(['upload',JSON.parse(opts.body)]);return {ok:true,json:async()=>({path:'/synthetic/image.png'})};
@@ -48,7 +49,7 @@ function setup(language='ru') {
  vm.createContext(context);
  vm.runInContext(source.replace(/^import .*;\r?\n/gm,'')+'\nglobalThis.testAPI={initialize,generate,draftFromChat,captureNativePrompt,settings,onMessageRendered};',context);
  context.testAPI.initialize();
- return {c,calls,elements,commands,menu,mount,popups,api:context.testAPI,setTransport:f=>transport=f,setConnector:f=>context.openPerchanceChannel=f};
+ return {c,calls,elements,commands,menu,mount,popups,api:context.testAPI,setTransport:f=>transport=f,setConnector:f=>context.openPerchanceChannel=f,setCaption:f=>context.getMultimodalCaption=f};
 }
 test('language defaults to English and changing it preserves existing settings',()=>{
  const h=setup('en');
@@ -61,6 +62,19 @@ test('language defaults to English and changing it preserves existing settings',
  assert.equal(h.api.settings().language,'ru');
  assert.equal(h.api.settings().styles[0].name,'Mine');
  assert.match(h.elements.get('pb_status').textContent,/Обновите страницу/);
+});
+test('reference mode sends one avatar image only to the selected reference channel',async()=>{
+ const h=setup();h.c.characters=[{avatar:'synthetic.png'}];h.c.characterId=0;h.c.getThumbnailUrl=()=>'/synthetic-avatar';
+ h.api.settings().transport='tab';h.api.settings().reviewBeforeSend=false;
+ h.elements.get('pb_reference_use').checked=true;
+ let selected;h.setConnector(async opts=>{selected=opts.reference;return {sessionId:'a'.repeat(32),companionVersion:'0.6.0',reference:opts.reference};});
+ await h.elements.get('pb_connect').listeners.click();assert.equal(selected,true);
+ await h.api.generate('portrait');
+ const request=h.calls.find(c=>c[0]==='request');assert.equal(request[1].startsWith('portrait'),true);assert.equal(request[2].referenceImage,'data:image/png;base64,AAAA');
+ assert.equal(h.calls.filter(c=>c[0]==='request').length,1);
+ assert.equal(h.api.settings().lastPrompt,'portrait');
+ h.elements.get('pb_reference_use').checked=false;
+ await assert.rejects(h.api.generate('portrait'),/канал заново/);
 });
 test('English prompt review preserves prompt contents',async()=>{
  const h=setup('en');
@@ -352,4 +366,12 @@ test('other model errors do not trigger manual recovery or send an image',async(
  const h=setup();h.c.generateQuietPrompt=async()=>{throw Error('model refusal or API failure');};
  await h.commands.get('perchance-chat')({},'');
  assert.equal(h.calls.filter(c=>['review','request'].includes(c[0])).length,0);
+});
+
+test('automatic tag can be retried after generation fails',async()=>{
+ const h=setup();h.api.settings().autoTags=true;h.api.settings().reviewBeforeSend=false;
+ h.c.chat[0].mes='[PERCHANCE: apple]';let attempts=0;
+ h.setTransport(async()=>{if(++attempts===1)throw Error('temporary failure');return {dataUrl:'data:image/png;base64,AAAA'};});
+ await h.api.onMessageRendered(0);assert.equal(h.c.chat[0].mes,'[PERCHANCE: apple]');
+ await h.api.onMessageRendered(0);assert.equal(attempts,2);assert.match(h.c.chat[0].mes,/!\[Perchance image\]/);
 });

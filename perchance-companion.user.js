@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name Perchance Bridge — return result to local SillyTavern
 // @namespace perchance-bridge-local
-// @version 0.5.0
+// @version 0.6.1
 // @description Explicit cross-tab channel for Perchance and local SillyTavern. Does not read chat DOM, cookies or keys.
 // @match https://perchance.org/perchance-ai-api*
 // @match https://a485ca10d45752b37a2b42b5434df493.perchance.org/perchance-ai-api*
+// @match https://c55253ccc7ba7b68505c6a5a13389daa.perchance.org/rigen*
 // @match http://localhost/*
 // @match https://localhost/*
 // @match http://127.0.0.1/*
@@ -19,7 +20,8 @@
     'use strict';
     const generatorOrigin='https://a485ca10d45752b37a2b42b5434df493.perchance.org';
     const resultFrame=location.origin===generatorOrigin && location.pathname==='/perchance-ai-api';
-    if(resultFrame){
+    const referenceFrame=location.origin==='https://c55253ccc7ba7b68505c6a5a13389daa.perchance.org' && location.pathname==='/rigen';
+    if(resultFrame || referenceFrame){
         let parentOrigin;
         try{parentOrigin=location.ancestorOrigins?.[0] || new URL(document.referrer).origin;}catch{return;}
         if(window.parent===window || parentOrigin!=='https://perchance.org')return;
@@ -52,12 +54,12 @@
                 session=p.sessionId;
                 const paired=session;
                 listener=GM_addValueChangeListener(key(paired,'status'),(_name,_old,value,remote)=>{
-                    if(!remote || !fresh(value) || !['ready','accepted','result','bridge-error'].includes(value.kind))return;
+                    if(!remote || !fresh(value) || !['ready','accepted','result','bridge-error','busy'].includes(value.kind))return;
                     if(value.kind!=='ready' && !validId(value.id))return;
                     GM_deleteValue(key(paired,'status'));
                     post(paired,value);
                 });
-                post(session,{kind:'local-ready',version:'0.5.0'});
+                post(session,{kind:'local-ready',version:'0.6.1'});
                 return;
             }
             if(p.sessionId!==session || !validId(p.id))return;
@@ -66,6 +68,61 @@
                 write(session,'request',{kind:'generate',id:p.id,prompt:p.prompt,options:p.options || {}});
             } else if(p.kind==='cancel')write(session,'request',{kind:'cancel',id:p.id});
         });
+        return;
+    }
+    if(referenceFrame){
+        if(!supported())return;
+        const q=new URLSearchParams(location.search),session=q.get('pbSession'),returnOrigin=q.get('pbReturnOrigin');
+        if(!validId(session) || !localOrigin(returnOrigin))return;
+        let active=null;
+        const status=p=>write(session,'status',p);
+        let initialized=false, readinessObserver=null;
+        const start=()=>{
+            if(initialized)return;
+            const input=document.querySelector('#fileInput'),prompt=document.querySelector('#promptInput'),button=document.querySelector('#genBtn'),grid=document.querySelector('#resultsGrid');
+            if(!input || !prompt || !button || !grid)return;
+            initialized=true;readinessObserver?.disconnect();
+            GM_addValueChangeListener(key(session,'request'),(_name,_old,p,remote)=>{
+                if(!remote || !fresh(p) || !validId(p.id))return;
+                GM_deleteValue(key(session,'request'));
+                if(p.kind==='cancel'){if(active?.id===p.id)active.cancelled=true;return;}
+                if(p.kind!=='generate' || typeof p.prompt!=='string' || !p.prompt.trim() || p.prompt.length>2000)return;
+                if(active || button.disabled){status({kind:'busy',id:p.id});return;}
+                const data=p.options?.referenceImage,match=typeof data==='string' && /^data:image\/(png|jpeg|webp);base64,([a-zA-Z0-9+/=]+)$/.exec(data);
+                if(!match || data.length>7*1024*1024){status({kind:'bridge-error',id:p.id});return;}
+                const task=active={id:p.id,cancelled:false};
+                try{
+                    const bytes=Uint8Array.from(atob(match[2]),c=>c.charCodeAt(0));
+                    document.querySelector('#clearRefBtn')?.click();
+                    const transfer=new DataTransfer();transfer.items.add(new File([bytes],'reference.'+(match[1]==='jpeg'?'jpg':match[1]),{type:'image/'+match[1]}));
+                    input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+                    const waitStarted=Date.now();
+                    const waitReference=()=>{
+                        if(task.cancelled){active=null;return;}
+                        const preview=document.querySelector('#refPreview');
+                        if(!preview?.getAttribute('src') || !preview.complete || !preview.naturalWidth){if(Date.now()-waitStarted>15000){active=null;status({kind:'bridge-error',id:p.id});}else setTimeout(waitReference,200);return;}
+                        const fields={promptInput:p.prompt,negInput:String(p.options?.negativePrompt||''),styleInput:'none',refModeInput:'face',refStrengthInput:'strong',guidanceInput:String(Math.max(1,Math.min(30,Number(p.options?.guidanceScale)||7))),seedInput:Number.isSafeInteger(p.options?.seed)&&p.options.seed>=0?String(p.options.seed):''};
+                        for(const [id,value] of Object.entries(fields)){const el=document.getElementById(id);if(!el){active=null;status({kind:'bridge-error',id:p.id});return;}el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}
+                        const sizes={'512x512':'Square 1:1','512x768':'Portrait 2:3','768x512':'Landscape 3:2','768x768':'Large square'};
+                        const size=[...document.querySelectorAll('#sizeSeg button')].find(el=>el.textContent.trim()===sizes[p.options?.resolution]);
+                        if(!size){active=null;status({kind:'bridge-error',id:p.id});return;}size.click();
+                        const existing=new Set(grid.querySelectorAll('img'));button.click();
+                        const observe=()=>{
+                            const images=[...grid.querySelectorAll('img')].filter(img=>!existing.has(img) && img.complete && img.naturalWidth && /^data:image\/(jpeg|png|webp);base64,/.test(img.src));
+                            if(images.length){active=null;if(!task.cancelled)status({kind:'result',id:p.id,result:{ok:true,dataUrl:images[0].src}});return;}
+                            if(Date.now()-waitStarted>180000){active=null;if(!task.cancelled)status({kind:'bridge-error',id:p.id});return;}
+                            setTimeout(observe,500);
+                        };setTimeout(observe,500);
+                    };status({kind:'accepted',id:p.id});waitReference();
+                }catch{active=null;status({kind:'bridge-error',id:p.id});}
+            });
+            status({kind:'ready',version:'0.6.1',reference:true});
+        };
+        const observe=()=>{
+            if(document.documentElement){readinessObserver=new MutationObserver(start);readinessObserver.observe(document.documentElement,{childList:true,subtree:true});}
+            start();
+        };
+        if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',observe,{once:true});else observe();
         return;
     }
     if((!resultFrame && location.origin!=='https://perchance.org') || location.pathname!=='/perchance-ai-api' || !supported())return;
@@ -140,5 +197,5 @@
     });
     // Keep compatibility with an API deployment that renders JSON in the outer document.
     watchJsonResponse();
-    status({kind:'ready',version:'0.5.0'});
+    status({kind:'ready',version:'0.6.1'});
 })();

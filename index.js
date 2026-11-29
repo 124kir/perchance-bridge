@@ -77,13 +77,16 @@ function requireChannel() {
         const error = Error('Нет подключенного канала Perchance. Генерация из чата сейчас недоступна; окна автоматически не открываются.');
         notice(error.message,true);throw error;
     }
+    const reference=!!$('pb_reference_use')?.checked;
+    if(reference && settings().transport!=='tab') { const error=Error('Референс доступен только через вкладку Perchance.');notice(error.message,true);throw error; }
+    if(settings().transport==='tab' && !!channelWindow?.reference!==reference) { const error=Error('Подключите канал заново после изменения режима референса.');notice(error.message,true);throw error; }
 }
 async function connectChannel() {
     if (running || drafting || connecting) return;
     connecting = true; $('pb_connect').disabled = true;
     try {
         channelReady = false;
-        channelWindow = await openPerchanceChannel({onDiagnostic:diagnostic});
+        channelWindow = await openPerchanceChannel({onDiagnostic:diagnostic,reference:!!$('pb_reference_use')?.checked});
         channelReady = true;
         $('pb_channel').textContent = tr('Companion подтвердил связь. Работа генератора еще не проверена.');
         status('Канал подключен. Можно вызвать /perchance из диалога.');
@@ -232,7 +235,9 @@ async function generate(prompt, target = null, { auto = false, popup = null, cou
     if (running || drafting) throw new Error('Генерация или подготовка промпта уже выполняется');
     requireChannel();
     let original = String(prompt || '').trim();
+    const usingReference = !!$('pb_reference_use')?.checked;
     const s = { ...settings() };
+    if(usingReference && s.removeBackground) { notice('Удаление фона в режиме референса не поддерживается. Выключите его.',true); throw Error('Удаление фона в режиме референса не поддерживается. Выключите его.'); }
     if(forceReview)s.reviewBeforeSend=true;
     const style = selectedStyle(s);
     let composed = s.reviewBeforeSend ? '' : composePrompt(original, style, s.prefix);
@@ -241,7 +246,7 @@ async function generate(prompt, target = null, { auto = false, popup = null, cou
     const startId = chatId(c);
     const startChat = c.chat;
     const count=target?1:imageCount(countOverride ?? s.imageCount), results=[];
-    if(count>1 && s.transport==='tab' && (popup||channelWindow)?.companionVersion!=='0.5.0'){
+    if(count>1 && s.transport==='tab' && !['0.5.0','0.6.0','0.6.1'].includes((popup||channelWindow)?.companionVersion)){
         const error=Error('Для серии картинок обнови companion до 0.5.0 и подключи канал заново.');notice(error.message,true);throw error;
     }
     running = true;
@@ -260,15 +265,26 @@ async function generate(prompt, target = null, { auto = false, popup = null, cou
             original=edited.prompt;composed=edited.composed;negative=edited.negative;
         }
         settings().lastPrompt = original;
-        if (ui) ui.prompt.value = original;
+        if (ui) ui.prompt.value = settings().lastPrompt;
         save();
+        let referenceImage;
+        if(usingReference){
+            const active=ctx(),avatar=active.characters?.[active.characterId]?.avatar;
+            if(active.groupId || !avatar || typeof active.getThumbnailUrl!=='function')throw Error('Откройте чат с одним персонажем и его аватаром.');
+            const response=await fetch(active.getThumbnailUrl('avatar',avatar),{signal});
+            if(!response.ok)throw Error('Не удалось загрузить аватар персонажа.');
+            const file=await response.blob();
+            if(!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size>5*1024*1024)throw Error('Аватар должен быть JPEG, PNG или WebP размером до 5 МБ.');
+            referenceImage=await blobToDataURL(file);signal.throwIfAborted();
+            if(chatId()!==startId || ctx().chat!==startChat || ctx().characters?.[ctx().characterId]?.avatar!==avatar)throw Error('Чат изменился, генерация отменена.');
+        }
         for(let index=0;index<count;index++){
             signal.throwIfAborted();
             if(index && (chatId()!==startId || ctx().chat!==startChat))break;
             status(count>1?`Создаём изображение ${index+1} из ${count}…`:'Отправляем промпт в Perchance…');
             const baseSeed=Number(s.seed);
             const result = await requestImage(composed, {
-                resolution: s.resolution, negativePrompt: negative,
+                resolution: s.resolution, negativePrompt: negative, referenceImage,
                 guidanceScale: s.guidanceScale, removeBackground: s.removeBackground,
                 seed: baseSeed>=0 ? (Number.isSafeInteger(baseSeed+index)?baseSeed+index:index) : undefined,
                 signal, mount: $('pb_transport'), onDiagnostic: diagnostic,
@@ -519,6 +535,7 @@ async function onMessageRendered(id) {
     processedMessages.add(message);
     try { await generate(tag.prompt, { message, tag }, { auto: true }); }
     catch (err) { console.warn('[Perchance Bridge] Не удалось обработать тег:', err?.code || 'generation'); }
+    finally { processedMessages.delete(message); }
 }
 
 function makeOption(select, id, title) {
@@ -551,20 +568,24 @@ function addPanel() {
     panel.id = 'perchance_bridge_panel';
     panel.innerHTML = `
     <div class="inline-drawer">
-      <div class="inline-drawer-toggle inline-drawer-header"><b>Perchance Bridge 0.7.0</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
+      <div class="inline-drawer-toggle inline-drawer-header"><b>Perchance Bridge 0.9.1</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
       <div class="inline-drawer-content pb-root">
         <label for="pb_language">Language / Язык</label><select id="pb_language" class="text_pole"><option value="en">English</option><option value="ru">Русский</option></select>
         <div class="pb-intro">SillyTavern → промпт → Perchance → картинка в чат</div>
         <div id="pb_channel">Канал еще не проверен реальной генерацией в этой сессии</div>
         <button id="pb_connect" class="menu_button">Подключить канал — открыть вкладку Perchance</button>
         <div class="pb-small">Только эта кнопка открывает вкладку. Команды, меню чата и инструмент ИИ не открывают окна; без подтвержденного канала они не запускают генерацию.</div>
-        <label for="pb_transport_mode">Транспорт</label><select id="pb_transport_mode" class="text_pole"><option value="tab">Рабочая вкладка + companion 0.5.0</option><option value="iframe">iframe — экспериментальная диагностика</option></select>
-        <p class="pb-warning">Нужен обновленный companion 0.5.0 на localhost, perchance.org и во вложенном iframe генератора. Он использует обмен данными менеджера userscript между вкладками; window.opener не требуется. Транспортные значения удаляются сразу после отправки. Переписку, cookies и ключи companion не читает.</p>
+        <label for="pb_transport_mode">Транспорт</label><select id="pb_transport_mode" class="text_pole"><option value="tab">Рабочая вкладка + companion 0.6.1</option><option value="iframe">iframe — экспериментальная диагностика</option></select>
+        <p class="pb-warning">Нужен обновленный companion 0.6.1 на localhost, perchance.org и во вложенном iframe генератора. Он использует обмен данными менеджера userscript между вкладками; window.opener не требуется. Транспортные значения удаляются сразу после отправки. Переписку, cookies и ключи companion не читает.</p>
         <div class="pb-actions"><a class="menu_button" href="https://perchance.org/perchance-ai-api" target="_blank" rel="noopener noreferrer">Проверить доступ в обычной вкладке</a><button id="pb_test" class="menu_button">Тест: красное яблоко</button></div>
         <div class="pb-small">Серия создаётся последовательно, по одной картинке за запрос. Отмена останавливает оставшиеся. Повторов после ошибок нет.</div>
         <div class="pb-section-title">Промпт изображения</div>
         <label for="pb_prompt">Отредактируй описание перед генерацией</label>
         <textarea id="pb_prompt" class="text_pole" rows="6" placeholder="Describe the picture..."></textarea>
+        <details><summary>Референс изображения</summary>
+          <p class="pb-small">Аватар текущего персонажа и промпт передаются в Perchance rigen через companion. Сайт описывает референс; точное сходство не гарантируется. Групповые чаты не поддерживаются. После изменения режима подключите канал заново.</p>
+          <label class="pb-check"><input id="pb_reference_use" type="checkbox"> Использовать аватар персонажа как референс Perchance</label>
+        </details>
         <div class="pb-actions">
           <button id="pb_draft" class="menu_button"><i class="fa-solid fa-wand-magic-sparkles"></i> Промпт по диалогу (ИИ)</button>
           <button id="pb_from_native" class="menu_button">Взять из Image Generation</button>
@@ -789,7 +810,7 @@ function initialize() {
         const c = ctx(), t = c.eventTypes ?? c.event_types;
         if (t?.CHARACTER_MESSAGE_RENDERED) c.eventSource.on(t.CHARACTER_MESSAGE_RENDERED, onMessageRendered);
         if (t?.SD_PROMPT_PROCESSING) c.eventSource.on(t.SD_PROMPT_PROCESSING, captureNativePrompt);
-        console.info('[Perchance Bridge] v0.7.0 loaded');
+        console.info('[Perchance Bridge] v0.9.1 loaded');
     } catch (err) { initialized = false; console.error('[Perchance Bridge] Ошибка инициализации:', err); }
 }
 const c = ctx(), eventTypes = c.eventTypes ?? c.event_types;

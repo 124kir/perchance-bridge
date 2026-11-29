@@ -4,7 +4,7 @@ Bring images into your SillyTavern chats with Perchance. Generate good-looking i
 
 Perchance is a third-party service: availability, quality and any usage limits depend on that service. Using a text model to prepare a prompt may incur charges from your text-model provider; you can enter a prompt manually instead.
 
-**Extension:** 0.7.0 · **Companion userscript:** 0.5.0 · **Minimum SillyTavern version:** 1.19.0
+**Extension:** 0.9.1 · **Companion userscript:** 0.6.1 · **Minimum SillyTavern version:** 1.19.0
 
 ## Features
 
@@ -12,6 +12,7 @@ Perchance is a third-party service: availability, quality and any usage limits d
 - Draft prompts from the chat using the connected text model and SillyTavern's Image Generation templates.
 - Review and edit prompts before sending; use negative prompts, text-based styles and batches of 1–8 images.
 - Import images made manually, including in Perchance Professional.
+- Optionally send the current character's avatar as a reference to Perchance rigen.
 - English interface by default, with a Russian option in extension settings.
 
 Bridge is separate from the built-in Image Generation backend: `/sd` continues to use its own configuration. Bridge's text styles are not Perchance Professional's native styles.
@@ -19,7 +20,7 @@ Bridge is separate from the built-in Image Generation backend: `/sd` continues t
 ## Installation
 
 1. Install this repository in SillyTavern's `public/scripts/extensions/third-party/perchance-bridge` directory and refresh SillyTavern.
-2. Install a userscript manager in the same browser. Create a script from [perchance-companion.user.js](perchance-companion.user.js) and save it. If upgrading an existing companion, replace its contents with version 0.5.0.
+2. Install a userscript manager in the same browser. Create a script from [perchance-companion.user.js](perchance-companion.user.js) and save it. If upgrading an existing companion, replace its contents with version 0.6.1 and accept the additional Perchance generator host permission.
 3. Open SillyTavern on `localhost` or `127.0.0.1`, open the Perchance Bridge settings and click **Connect channel — open Perchance tab**.
 4. Complete any Perchance access check manually. Keep the tab open, enter a prompt and generate from the panel or chat menu.
 
@@ -33,13 +34,15 @@ The companion uses userscript-manager storage to communicate between local Silly
 
 Raw Last uses the latest non-system message without calling the text model. Background adds an image to the chat; it does not change the interface background.
 
+To use an avatar, open a one-character chat, enable **Image reference**, then connect the channel. The companion opens Perchance rigen; keep that tab open. Generate as usual from the panel or chat. The current avatar and visual prompt are passed through userscript-manager storage to rigen, whose page analyzes the image and generates the result. Values are deleted after transfer. This sends the avatar to the Perchance generator; check its privacy practices before using personal images. No separate SillyTavern Image Captioning provider is used. Disable background removal in this mode. Group chats are not supported. Reconnect after changing reference mode. The rigen page describes the image as text; exact identity is not guaranteed. This adapter relies on its current HTML controls and may break if the page changes.
+
 Prompt review is enabled by default. A batch is confirmed once and generated sequentially. Cancellation or an error stops remaining requests; completed results are kept. Cancelling local waiting does not guarantee that generation in the Perchance tab has stopped.
 
 ## Data and limitations
 
 When drafting from chat, SillyTavern sends context to your configured text-model provider. The final visual prompt and generation parameters are sent to Perchance. Transport messages temporarily pass through userscript-manager storage and are deleted after sending. Bridge diagnostics record technical events and counts rather than prompt or model response text.
 
-Synthetic tests verify the code and transport, but cannot guarantee compatibility with every browser, userscript manager or current state of Perchance. The complete live workflow with companion 0.5.0 has not yet been verified end to end.
+The rigen page was tested with an image generated on that page and used as a reference; the subsequent result completed. The new companion adapter has synthetic tests only and has not yet been verified end to end with an installed userscript manager and a real avatar. Synthetic tests cannot guarantee compatibility with every browser, userscript manager or current state of Perchance.
 
 ## Development
 

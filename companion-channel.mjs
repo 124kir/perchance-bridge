@@ -16,7 +16,7 @@ export function connectStorageChannel(options = {}, env = {}) {
         const finish = error => {
             if(ended)return;ended=true;win.clearTimeout(timer);win.removeEventListener('message',receive);
             options.onDiagnostic?.({stage:error?'channel-unavailable':'channel-connected',code:error?.code || 'ok',protocol:'userscript-storage-v2'});
-            error?reject(error):resolve({sessionId,protocol:'userscript-storage-v2',companionVersion});
+            error?reject(error):resolve({sessionId,protocol:'userscript-storage-v2',companionVersion,reference:!!options.reference});
         };
         const receive = e => {
             // Userscript sandboxes may expose a different Window wrapper for same-origin postMessage events.
@@ -26,16 +26,16 @@ export function connectStorageChannel(options = {}, env = {}) {
                 localReady=true;opened=true;
                 const params=new URLSearchParams({pbSession:sessionId,pbReturnOrigin:win.location.origin});
                 let popup;
-                try {popup=win.open(`https://perchance.org/perchance-ai-api?${params}`,'_blank');} catch{}
+                try {popup=win.open(`https://perchance.org/${options.reference?'rigen':'perchance-ai-api'}?${params}`,'_blank');} catch{}
                 if(!popup)finish(fail('popup-blocked','Браузер заблокировал вкладку подключения Perchance.'));
             }
-            if(packet.kind==='ready'){companionVersion=packet.version==='0.5.0'?'0.5.0':null;finish();}
+            if(packet.kind==='ready' && (!options.reference || packet.reference===true)){companionVersion=['0.5.0','0.6.0','0.6.1'].includes(packet.version)?packet.version:null;finish();}
             if(packet.kind==='bridge-error')finish(fail('manager-api','Менеджер userscript не предоставил API обмена между вкладками.'));
         };
         win.addEventListener('message',receive);
         timer=win.setTimeout(()=>finish(fail(localReady?'remote-companion-unavailable':'local-companion-unavailable',localReady
             ?'Companion работает в SillyTavern, но не подтвердил связь со вкладкой Perchance.'
-            :'Companion 0.5.0 не запущен на localhost. Обнови установленный userscript и разреши его выполнение на этой странице.')),env.handshakeMs || 15000);
+            :'Companion 0.6.1 не запущен на localhost. Обнови установленный userscript и разреши его выполнение на этой странице.')),env.handshakeMs || 15000);
         win.postMessage({api:CLIENT,kind:'init',sessionId},win.location.origin);
     });
 }
@@ -61,12 +61,13 @@ export function requestStorageImage(prompt,options={},env={}) {
             if(packet.kind==='accepted'){win.clearTimeout(ackTimer);options.onDiagnostic?.({stage:'generation-accepted',protocol:'userscript-storage-v2'});}
             if(packet.kind==='result')finish(null,packet.result);
             if(packet.kind==='bridge-error')finish(fail('companion-error','Companion сообщил об ошибке канала.'));
+            if(packet.kind==='busy')finish(fail('remote-busy','Perchance ещё завершает предыдущую генерацию. Повторите запрос, когда она закончится.'));
         };
         if(signal?.aborted){finish(fail('aborted','Генерация отменена.'));return;}
         win.addEventListener('message',receive);signal?.addEventListener('abort',abort,{once:true});
         timer=win.setTimeout(()=>finish(fail('tab-timeout','Perchance не вернул результат за 180 секунд. Проверь его рабочую вкладку.')),env.timeoutMs || 180000);
         ackTimer=win.setTimeout(()=>finish(fail('remote-companion-unavailable','Рабочая вкладка Perchance не приняла запрос. Генерация не подтверждена.')),env.ackMs || 8000);
         options.onDiagnostic?.({stage:'generation-submit',protocol:'userscript-storage-v2'});
-        send('generate',{prompt,options:{resolution:options.resolution,negativePrompt:options.negativePrompt,guidanceScale:options.guidanceScale,seed:options.seed,removeBackground:options.removeBackground}});
+        send('generate',{prompt,options:{resolution:options.resolution,negativePrompt:options.negativePrompt,guidanceScale:options.guidanceScale,seed:options.seed,removeBackground:options.removeBackground,referenceImage:options.referenceImage}});
     });
 }
