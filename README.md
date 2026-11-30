@@ -1,8 +1,35 @@
-# Perchance Bridge
+# Perchance Bridge — Free AI Image Generation for SillyTavern
 
-Bring images into your SillyTavern chats with Perchance. Generate good-looking images for free using a browser-based service: there is no ComfyUI installation, local image model, powerful GPU or dedicated image-generation hardware to set up. You can write a prompt yourself or ask your connected text model to describe the current scene.
+**Turn your character chats into illustrated stories.**
 
-Perchance is a third-party service: availability, quality and any usage limits depend on that service. Using a text model to prepare a prompt may incur charges from your text-model provider; you can enter a prompt manually instead.
+Perchance Bridge is a SillyTavern extension that brings browser-based AI image generation into your character conversations, using Perchance as the image provider. Generate an illustration for the scene you are reading, continue the conversation, and generate another image when the story moves forward.
+
+No local image model, dedicated GPU, ComfyUI installation or paid image-generation API subscription is required for the current browser-based workflow.
+
+## Why Perchance Bridge?
+
+Image generation is more interesting when it becomes a regular part of a conversation rather than an occasional extra. A long queue, a small daily allowance or a fee for every image can make that experience impractical.
+
+Perchance Bridge was built around a different goal: make scene illustrations practical enough to use throughout a character chat.
+
+- **Free image generation:** the current Perchance workflow has no per-image charge. Provider access and usage limits may change.
+- **Practical turnaround:** the author's everyday experience has been fast enough to request illustrations between chat turns, although generation time varies with the provider and network.
+- **Useful visual quality:** images can convey the mood, characters and setting of a scene without requiring local image-generation hardware. Results vary, and perfect visual consistency is not guaranteed.
+- **Chat-aware prompts:** ask your configured text model to turn the conversation into a visual prompt, or write your own.
+- **Control over the result:** review and edit prompts, choose styles and negative prompts, and request a batch when you want alternatives.
+
+The aim is not to compete with the best paid image models or a carefully tuned local workflow on every quality metric. It is to strike a practical balance between quality, speed, cost and ease of use for everyday SillyTavern roleplay.
+
+## What an illustrated conversation looks like
+
+1. Your character sends a message and the story moves forward.
+2. Request an image from the chat and let your connected text model draft a visual prompt, or enter one yourself.
+3. Review the prompt if desired and generate the illustration.
+4. The resulting image becomes part of the chat. Continue the conversation and repeat whenever another scene is worth illustrating.
+
+You decide when to generate an image. This is a user-triggered workflow, not a promise of automatic illustrations after every message.
+
+Perchance is an independent third-party service; this project is not affiliated with it. Availability, generation speed, content rules, quality and usage limits are controlled by that service. Use the integration only where permitted by the provider's rules; automated access may require authorization. Using a text model to prepare prompts may incur charges from your text-model provider; manual prompts are an alternative.
 
 **Extension:** 0.9.1 · **Companion userscript:** 0.6.1 · **Minimum SillyTavern version:** 1.19.0
 
