@@ -51,6 +51,51 @@ test('quiet compatibility route receives the dedicated token budget',async()=>{
  let args;const c={mainApi:'textgenerationwebui',generateQuietPrompt:async a=>{args=a;return 'landscape';}};
  assert.equal(await requestChatPrompt(c,'scene',{tokens:8192}),'landscape');assert.equal(args.responseLength,8192);
 });
+test('an equal or larger response reserve blocks both OpenAI prompt routes before context assembly',async()=>{
+ for(const groupId of [undefined,'group']){
+  for(const tokens of [4096,4097]){
+   const h=host();h.c.groupId=groupId;h.c.maxContext=8192;
+   h.c.chatCompletionSettings={openai_max_context:4096};
+   await assert.rejects(requestChatPrompt(h.c,'scene',{tokens}),e=>e.code==='prompt-context-budget');
+   assert.equal(h.calls.length,0);
+   assert.equal(h.listeners.size,0);
+  }
+ }
+});
+test('valid reserve and unknown maximum preserve the request budget and settings',async()=>{
+ const h=host();
+ h.c.chatCompletionSettings={openai_max_context:4097,openai_max_tokens:256};
+ assert.equal(await requestChatPrompt(h.c,'scene',{tokens:4096}),'portrait, red hair');
+ assert.equal(h.calls.at(-1).responseLength,4096);
+ assert.deepEqual(h.c.chatCompletionSettings,{openai_max_context:4097,openai_max_tokens:256});
+});
+test('native quiet stops an empty OpenAI request even when the remaining budget is positive',async()=>{
+ const h=host();
+ h.c.groupId='group';
+ h.c.chatCompletionSettings={openai_max_context:4097};
+ Object.assign(h.c.eventTypes,{GENERATION_STARTED:'start',CHAT_COMPLETION_SETTINGS_READY:'settings'});
+ let stopped=false,requests=0;
+ h.c.stopGeneration=()=>{stopped=true;};
+ h.c.generateQuietPrompt=async args=>{
+  h.listeners.get('start')?.('quiet',{quiet_prompt:'another request'},false);
+  h.listeners.get('settings')?.({type:'quiet',messages:[]});
+  assert.equal(stopped,false);
+  h.listeners.get('start')?.('quiet',{quiet_prompt:args.quietPrompt},false);
+  h.listeners.get('settings')?.({type:'quiet',messages:[]});
+  if(stopped)throw new DOMException('Aborted','AbortError');
+  requests++;
+  return 'landscape';
+ };
+ await assert.rejects(requestChatPrompt(h.c,'scene',{tokens:4096}),e=>e.code==='prompt-empty-context');
+ assert.equal(requests,0);
+ assert.equal(h.listeners.size,0);
+});
+test('a known text backend context must also exceed the response reserve',async()=>{
+ let requests=0;
+ const c={mainApi:'textgenerationwebui',maxContext:512,generateQuietPrompt:async()=>{requests++;return 'landscape';}};
+ await assert.rejects(requestChatPrompt(c,'scene',{tokens:512}),e=>e.code==='prompt-context-budget');
+ assert.equal(requests,0);
+});
 test('token bounds and reasoning separation prevent reasoning-only prompts',()=>{
  assert.equal(promptTokenLimit(8192),8192);assert.equal(promptTokenLimit(-1),4096);assert.equal(promptTokenLimit(100000),4096);
  assert.equal(finalPromptText('<think>secret</think> a red apple'),'a red apple');

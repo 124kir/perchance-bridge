@@ -26,6 +26,27 @@ export function normalizeStyles(value) {
   }
   return rows.length ? rows : BUILTIN_STYLES.map(s => ({ ...s }));
 }
+
+export function validateStyleImport(data) {
+  if (!Array.isArray(data?.styles) || !data.styles.length) {
+    throw Error('Файл должен содержать массив styles');
+  }
+  if (data.version !== undefined && data.version !== 1) throw Error('Версия формата стилей не поддерживается.');
+  if (data.styles.length > 120) throw Error('В файле может быть не более 120 стилей.');
+  const ids = new Set();
+  return data.styles.map((row, index) => {
+    const id = typeof row?.id === 'string' ? row.id.trim() : '';
+    const name = typeof row?.name === 'string' ? row.name.trim() : '';
+    const { positive = '', negative = '' } = row ?? {};
+    if (!id || id.length > 120 || !name || name.length > 80 || ids.has(id) ||
+        typeof positive !== 'string' || positive.length > 1200 ||
+        typeof negative !== 'string' || negative.length > 1000) {
+      throw Error(`Некорректный или повторяющийся стиль в записи №${index + 1}.`);
+    }
+    ids.add(id);
+    return { id, name, positive, negative };
+  });
+}
 export function selectedStyle(settings) {
   const styles = normalizeStyles(settings.styles);
   return styles.find(st => st.id === settings.styleId) ?? styles[0];

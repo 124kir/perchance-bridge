@@ -13,18 +13,68 @@ export function finalPromptText(value) {
     return text.replace(/^```(?:\w+)?\s*|```$/g, '').trim();
 }
 
+async function requestQuietPrompt(c, instruction, budget) {
+    const events = c.eventTypes ?? c.event_types;
+    const started = events?.GENERATION_STARTED;
+    const ready = events?.CHAT_COMPLETION_SETTINGS_READY;
+    const emitter = c.eventSource;
+    const args = {quietPrompt:instruction,responseLength:budget};
+    if (c.mainApi !== 'openai' || !started || !ready || !emitter?.on ||
+        !emitter.removeListener || typeof c.stopGeneration !== 'function') {
+        return c.generateQuietPrompt(args);
+    }
+
+    let active = false;
+    let blocked = false;
+    const track = (type, options, dryRun) => {
+        if (!dryRun) active = type === 'quiet' && options?.quiet_prompt === instruction;
+    };
+    const guard = request => {
+        if (active && request?.type === 'quiet' && Array.isArray(request.messages)) {
+            active = false;
+            if (!request.messages.length) {
+                blocked = true;
+                // SillyTavern passes the aborted native signal to fetch after this event.
+                c.stopGeneration();
+            }
+        }
+    };
+
+    emitter.on(started,track);
+    emitter.on(ready,guard);
+    try {
+        const reply = await c.generateQuietPrompt(args);
+        if (!blocked) return reply;
+    } catch (error) {
+        if (!blocked) throw error;
+    } finally {
+        emitter.removeListener(started,track);
+        emitter.removeListener(ready,guard);
+    }
+    throw Object.assign(Error('SillyTavern собрал пустой контекст. Увеличьте размер контекста или уменьшите резерв ответа.'), {code:'prompt-empty-context'});
+}
+
 /** Build context through ST; send exactly one text request, without character-reply cleanup. */
 export async function requestChatPrompt(c, instruction, { tokens, onDiagnostic = () => {}, assertActive = () => {} } = {}) {
     const budget = promptTokenLimit(tokens);
+    const contextSize = Number(c.mainApi === 'openai' ? c.chatCompletionSettings?.openai_max_context : c.maxContext);
+    if (Number.isSafeInteger(contextSize) && contextSize > 0 && budget >= contextSize) {
+        onDiagnostic({stage:'prompt-budget-blocked',contextTokens:contextSize,responseTokens:budget});
+        throw Object.assign(Error('Резерв ответа должен быть меньше размера контекста. Увеличьте размер контекста или уменьшите резерв ответа.'), {code:'prompt-context-budget'});
+    }
     const event = (c.eventTypes ?? c.event_types)?.GENERATE_AFTER_DATA;
     const canBuildRaw = c.mainApi === 'openai' && !c.groupId && event &&
         typeof c.generate === 'function' && typeof c.generateRawData === 'function' &&
         typeof c.extractMessageFromData === 'function' && typeof c.eventSource?.removeListener === 'function';
     if (!canBuildRaw) {
         onDiagnostic({stage:'prompt-route',route:'native-quiet',responseTokens:budget});
-        const text = await c.generateQuietPrompt({quietPrompt:instruction,responseLength:budget});
+        const text = await requestQuietPrompt(c,instruction,budget);
         assertActive();
-        return finalPromptText(text);
+        const prompt = finalPromptText(text);
+        if (!prompt) {
+            throw Object.assign(Error('SillyTavern вернул пустой служебный ответ.'), {code:'empty-model-prompt'});
+        }
+        return prompt;
     }
     onDiagnostic({stage:'prompt-route',route:'native-context-raw',responseTokens:budget});
     const marker = `PB_IMAGE_TASK_${Date.now()}_${Math.random().toString(36).slice(2)}`;
