@@ -24,7 +24,7 @@ function setup(language='ru') {
  const mount=element(), menu=element();
  const c={extensionSettings:{caption:{multimodal_api:'openrouter',multimodal_model:'synthetic-vision'},perchance_bridge:{language,transport:'iframe',nativeMirror:true,styles:[{id:'mine',name:'Mine',positive:'cinematic',negative:''}],styleId:'mine'},sd:{prompts:{5:'native portrait of {{char}}'}}},
   chat:[{is_user:false,mes:'Synthetic scene'}],getCurrentChatId:()=>c.currentId,currentId:'synthetic',name2:'Synthetic',
-  eventTypes:{SD_PROMPT_PROCESSING:'sd',CHARACTER_MESSAGE_RENDERED:'render'},
+  eventTypes:{SD_PROMPT_PROCESSING:'sd',CHARACTER_MESSAGE_RENDERED:'render',CHAT_CHANGED:'chat-changed'},
   eventSource:{on:(n,f)=>handlers.set(n,f),emit:async()=>{}},saveSettingsDebounced(){},addOneMessage:m=>calls.push(['message',m]),saveChat:async()=>calls.push(['save']),
   registerFunctionTool:t=>c.tool=t,substituteParams:s=>s.replace('{{char}}','Synthetic'),
   POPUP_TYPE:{CONFIRM:2},POPUP_RESULT:{AFFIRMATIVE:1,CANCELLED:null},
@@ -37,8 +37,9 @@ function setup(language='ru') {
  const popups=[];
  const open=()=>{calls.push(['open']);const p={closed:false,location:{href:'about:blank'},close(){this.closed=true;}};popups.push(p);return p;};
  const context={...presets,translate,getMultimodalCaption:async()=>{calls.push(['caption']);return 'distinctive red hair';},openPerchanceChannel:async()=>open(),requestChatPrompt,promptTokenLimit,summarizeModelProbe,professionalCatalogue,ALLOWED_RESOLUTIONS,findImageTag,markdownImage,requestImage:(...args)=>transport(...args),SillyTavern:{getContext:()=>c},
-  document,window:{open,toastr:{info(){},error(){}}},AbortController,console,Blob,URL,setTimeout,
+  document,window:{open,toastr:{info(){},error(){}}},AbortController,console,Blob,URL,setTimeout,clearTimeout,
   createImageBitmap:async()=>({close(){}}),
+  Image:class {naturalWidth=1;naturalHeight=1;set src(value){queueMicrotask(()=>this.onload?.());}},
   FileReader:class {readAsDataURL(){this.result='data:image/png;base64,AAAA';queueMicrotask(()=>this.onload());}},
   fetch:async (url,opts)=>{
    if(url==='/synthetic-avatar')return {ok:true,blob:async()=>new Blob(['synthetic'],{type:'image/png'})};
@@ -49,7 +50,7 @@ function setup(language='ru') {
  vm.createContext(context);
  vm.runInContext(source.replace(/^import .*;\r?\n/gm,'')+'\nglobalThis.testAPI={initialize,generate,draftFromChat,captureNativePrompt,settings,onMessageRendered};',context);
  context.testAPI.initialize();
- return {c,calls,elements,commands,menu,mount,popups,api:context.testAPI,setTransport:f=>transport=f,setConnector:f=>context.openPerchanceChannel=f,setCaption:f=>context.getMultimodalCaption=f};
+ return {c,calls,elements,commands,handlers,menu,mount,popups,api:context.testAPI,setTransport:f=>transport=f,setConnector:f=>context.openPerchanceChannel=f,setCaption:f=>context.getMultimodalCaption=f};
 }
 test('language defaults to English and changing it preserves existing settings',()=>{
  const h=setup('en');
@@ -214,6 +215,114 @@ test('chat switch during an awaited message event does not render or save to new
  assert.equal(h.calls.filter(x=>x[0]==='message'||x[0]==='save').length,0);
  assert.equal(h.c.chat.length,0);
 });
+test('switching characters with the same chat name and shared array keeps the image out of the new chat',async()=>{
+ const h=setup();
+ h.api.settings().reviewBeforeSend=false;
+ h.c.characterId=0;
+ let finish;
+ h.setTransport(()=>new Promise(resolve=>{finish=resolve;}));
+ const job=h.api.generate('scene of the first character');
+ h.c.characterId=1;
+ h.c.chat.splice(0,h.c.chat.length,{mes:'scene of the second character'});
+ finish({dataUrl:'data:image/png;base64,AAAA'});
+ await job;
+ assert.equal(h.c.chat.length,1);
+ assert.equal(h.calls.some(([kind])=>kind==='message'||kind==='save'),false);
+ assert.equal(h.elements.get('pb_preview').src,'/synthetic/image.png');
+});
+test('leaving and reopening the same chat during draft discards its pending result',async()=>{
+ const h=setup();
+ let finish;
+ h.c.generateQuietPrompt=()=>new Promise(resolve=>{finish=resolve;});
+ const job=h.commands.get('perchance-chat')({},'');
+ const before=h.api.settings().lastPrompt;
+ for (const id of ['other','synthetic']) {
+  h.c.currentId=id;
+  h.c.chat.splice(0,h.c.chat.length,{mes:id});
+  h.handlers.get('chat-changed')?.(id);
+ }
+ finish('stale forest');
+ assert.equal(await job,'');
+ assert.equal(h.api.settings().lastPrompt,before);
+ assert.equal(h.calls.some(([kind])=>kind==='review'||kind==='request'),false);
+});
+test('style import validates the entire file before replacing the style list or selection',async()=>{
+ const h=setup();
+ const s=h.api.settings();
+ const original=s.styles;
+ const previous=JSON.stringify(original);
+ let saves=0;
+ h.c.saveSettingsDebounced=()=>saves++;
+ const entry={id:'water',name:'Water',positive:'ink wash',negative:''};
+ const importStyles=styles=>h.elements.get('pb_import').listeners.change({target:{files:[{
+  size:200,text:async()=>JSON.stringify({version:1,styles}),
+ }]}});
+ for (const styles of [[{}],[entry,{}],[entry,{...entry,name:'Duplicate'}]]) {
+  await importStyles(styles);
+  assert.equal(s.styles,original);
+  assert.equal(JSON.stringify(s.styles),previous);
+  assert.equal(s.styleId,'mine');
+  assert.equal(saves,0);
+  assert.match(h.elements.get('pb_status').textContent,/Ошибка импорта/);
+ }
+ await importStyles([entry]);
+ assert.equal(JSON.stringify(s.styles),JSON.stringify([entry]));
+ assert.equal(s.styleId,'water');
+ assert.equal(saves,1);
+});
+test('red apple check previews a result without touching the editor, saved draft, or chat',async()=>{
+ const h=setup();
+ const s=h.api.settings();
+ s.lastPrompt='saved scene';s.imageCount=4;
+ h.elements.get('pb_prompt').value='unfinished edit';
+ let saves=0;
+ h.c.saveSettingsDebounced=()=>saves++;
+ await h.elements.get('pb_test').click();
+ assert.equal(h.elements.get('pb_prompt').value,'unfinished edit');
+ assert.equal(s.lastPrompt,'saved scene');
+ assert.equal(saves,0);
+ assert.equal(h.c.chat.length,1);
+ const requests=h.calls.filter(([kind])=>kind==='request');
+ assert.equal(requests.length,1);
+ assert.equal(requests[0][1],'red apple on a white background');
+ assert.equal(h.calls.some(([kind])=>['upload','message','save'].includes(kind)),false);
+ assert.match(h.elements.get('pb_preview').src,/^data:image\/png/);
+});
+test('cancelling the red apple check discards a late result without changing drafts or images',async()=>{
+ const h=setup();
+ const s=h.api.settings();
+ s.lastPrompt='saved scene';s.reviewBeforeSend=false;
+ h.elements.get('pb_prompt').value='unfinished edit';
+ let finish;
+ h.setTransport(()=>new Promise(resolve=>{finish=resolve;}));
+ const job=h.elements.get('pb_test').click();
+ h.elements.get('pb_cancel').click();
+ finish({dataUrl:'data:image/png;base64,AAAA'});
+ await job;
+ assert.equal(h.elements.get('pb_prompt').value,'unfinished edit');
+ assert.equal(s.lastPrompt,'saved scene');
+ assert.equal(h.elements.get('pb_preview').src,undefined);
+ assert.equal(h.calls.some(([kind])=>['upload','message','save'].includes(kind)),false);
+});
+test('switching characters during the last image of a batch preserves the new chat and preview status',async()=>{
+ const h=setup();
+ const s=h.api.settings();
+ s.reviewBeforeSend=false;s.imageCount=2;
+ h.c.characterId=0;
+ let sent=0;
+ h.setTransport(async()=>{
+  if (++sent===2) {
+   h.c.characterId=1;
+   h.c.chat.splice(0,h.c.chat.length,{mes:'new scene'});
+  }
+  return {dataUrl:'data:image/png;base64,AAAA'};
+ });
+ await h.api.generate('old scene');
+ assert.equal(sent,2);
+ assert.equal(h.calls.filter(([kind])=>kind==='save').length,1);
+ assert.equal(h.c.chat.length,1);
+ assert.match(h.elements.get('pb_status').textContent,/остался в предпросмотре/);
+});
 test('menu exposes all image modes and style/count controls stay synchronized',async()=>{
  const h=setup(),labels=h.menu.children[0].children.map(b=>b.textContent||'');
  for(const label of ['персонаж целиком','моя фотография','вся история','последнее сообщение','последнее сообщение без обработки','фон','все персонажи (The Cast)','по готовому промпту'])assert.ok(labels.includes('Perchance — '+label));
@@ -346,7 +455,8 @@ test('menu preview toggle synchronizes with the panel and controls the confirmat
 });
 test('empty model reply opens a blank manual editor and sends only the user correction, with no model retry',async()=>{
  const h=setup();h.api.settings().reviewBeforeSend=false;h.elements.get('pb_prompt').value='STALE_PROMPT';let requests=0;
- h.c.generateQuietPrompt=async()=>{requests++;throw Object.assign(Error('empty final'),{code:'empty-model-prompt'});};
+ h.c.groupId='synthetic-group';
+ h.c.generateQuietPrompt=async()=>{requests++;return '   ';};
  h.c.callGenericPopup=async()=>{
   assert.equal(h.elements.get('pb_review_prompt').value,'');
   assert.match(h.elements.get('pb_review_summary').textContent,/Введите описание вручную/);
@@ -358,7 +468,7 @@ test('empty model reply opens a blank manual editor and sends only the user corr
 });
 test('cancelling manual recovery sends nothing and preserves the previous saved prompt',async()=>{
  const h=setup();h.api.settings().lastPrompt='previous saved prompt';h.elements.get('pb_prompt').value='previous saved prompt';
- h.c.generateQuietPrompt=async()=>{throw Object.assign(Error('empty final'),{code:'empty-model-prompt'});};
+ h.c.generateQuietPrompt=async()=>'<think>internal reasoning</think>';
  h.c.callGenericPopup=async()=>null;await h.commands.get('perchance-chat')({},'');
  assert.equal(h.calls.filter(c=>c[0]==='request').length,0);assert.equal(h.api.settings().lastPrompt,'previous saved prompt');
 });

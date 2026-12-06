@@ -1,5 +1,13 @@
 // UI translations only: never translate prompts, custom styles or chat content.
 const english = {
+ 'SillyTavern собрал пустой контекст. Увеличьте размер контекста или уменьшите резерв ответа.':'SillyTavern assembled an empty context. Increase the context size or reduce the response reserve.',
+ 'Резерв ответа должен быть меньше размера контекста. Увеличьте размер контекста или уменьшите резерв ответа.':'The response reserve must be smaller than the context size. Increase the context size or reduce the response reserve.',
+ 'Тест пройден. Изображение доступно в предпросмотре.':'Test passed. The image is available in the preview.',
+ 'Для теста красного яблока отключите референс и подключите обычный канал.':'For the red apple test, turn off the reference and reconnect the standard channel.',
+ 'Версия формата стилей не поддерживается.':'Unsupported style format version.',
+ 'В файле может быть не более 120 стилей.':'A style file can contain at most 120 styles.',
+ 'Некорректный или повторяющийся стиль в записи':'Invalid or duplicate style in entry',
+ 'SillyTavern вернул пустой служебный ответ.':'SillyTavern returned an empty response.',
  'Референс изображения':'Image reference',
  'Аватар текущего персонажа и промпт передаются в Perchance rigen через companion. Сайт описывает референс; точное сходство не гарантируется. Групповые чаты не поддерживаются. После изменения режима подключите канал заново.':'The current character avatar and prompt are sent to Perchance rigen through the companion. The site describes the reference; exact similarity is not guaranteed. Group chats are not supported. Reconnect after changing modes.',
  'Использовать аватар персонажа как референс Perchance':'Use character avatar as a Perchance reference',
