@@ -3,6 +3,7 @@ import { BUILTIN_STYLES, normalizeStyles, validateStyleImport, selectedStyle, co
 import professionalCatalogue from './professional-styles.json' with { type: 'json' };
 import { summarizeModelProbe } from './prompt-diagnostics.mjs';
 import { requestChatPrompt, promptTokenLimit } from './prompt-builder.mjs';
+import { promptStrategy } from './prompt-strategies.mjs';
 import { translate } from './i18n.mjs';
 
 const KEY = 'perchance_bridge';
@@ -12,7 +13,7 @@ const DEFAULTS = {
     saveLocally: true, autoTool: false, reviewBeforeSend: true, removeBackground: false,
     seed: -1, prefix: '', styleId: 'none', styles: null, lastNativePrompt: '', lastPrompt: '', nativeMirror: false,
     transport: 'tab',
-    promptTokens: 4096,
+    promptTokens: 4096, promptStrategy: 'legacy',
     imageCount: 1,
     language: 'en',
 };
@@ -396,11 +397,7 @@ async function draftFromChat(nativeMode = null,{throwEmpty=false}={}) {
     drafting = true;
     status('SillyTavern составляет промпт по текущему чату…');
     try {
-        let instruction = [
-            'Based on the current conversation and the character descriptions, write a single detailed IMAGE GENERATION PROMPT describing the current or most recent visually significant scene.',
-            'Preserve the appearance of people or characters established in context, visible objects, clothing, setting, lighting, camera angle, and actions.',
-            'Write ONLY visual details in English, in one paragraph, under 1000 characters. No meta commentary, markdown, explanation, quotation marks or technical parameters.',
-        ].join(' ');
+        let instruction = promptStrategy(settings().promptStrategy);
         if (nativeMode === 'cast') instruction += ' Show all visually relevant characters together in one group composition. Describe each person distinctly and their positions relative to one another.';
         if (typeof nativeMode === 'number' && nativeMode !== 3) {
             const template = c.extensionSettings.sd?.prompts?.[nativeMode];
@@ -618,6 +615,9 @@ function addPanel() {
           <p class="pb-small">Аватар текущего персонажа и промпт передаются в Perchance rigen через companion. Сайт описывает референс; точное сходство не гарантируется. Групповые чаты не поддерживаются. После изменения режима подключите канал заново.</p>
           <label class="pb-check"><input id="pb_reference_use" type="checkbox"> Использовать аватар персонажа как референс Perchance</label>
         </details>
+        <label for="pb_prompt_strategy">Стратегия промпта по диалогу</label>
+        <select id="pb_prompt_strategy" class="text_pole"><option value="legacy">Legacy</option><option value="flux">FLUX Optimized</option><option value="klein">Klein Optimized</option><option value="artDirector">Art Director</option><option value="hybrid">Hybrid</option></select>
+        <div class="pb-small">Новые стратегии экспериментальные; название не указывает модель Perchance. Применяются к промпту по диалогу, а не к штатным шаблонам Image Generation.</div>
         <div class="pb-actions">
           <button id="pb_draft" class="menu_button"><i class="fa-solid fa-wand-magic-sparkles"></i> Промпт по диалогу (ИИ)</button>
           <button id="pb_from_native" class="menu_button">Взять из Image Generation</button>
@@ -691,6 +691,8 @@ function addPanel() {
         status(s.language === 'ru' ? 'Язык сохранён. Обновите страницу SillyTavern, чтобы применить его.' : 'Language saved. Refresh SillyTavern to apply it.');
     });
     ui.prompt.value = s.lastPrompt;
+    $('pb_prompt_strategy').value = Object.hasOwn({legacy:1,flux:1,klein:1,artDirector:1,hybrid:1}, s.promptStrategy) ? s.promptStrategy : 'legacy';
+    $('pb_prompt_strategy').addEventListener('change', e => { s.promptStrategy = e.target.value; save(); });
     $('pb_native_text').textContent = s.lastNativePrompt || tr('Промпт пока не получен.');
     $('pb_from_native').disabled = !s.lastNativePrompt;
     for (const size of ALLOWED_RESOLUTIONS) makeOption($('pb_resolution'), size, size);

@@ -1,5 +1,7 @@
 // UI translations only: never translate prompts, custom styles or chat content.
 const english = {
+ 'Стратегия промпта по диалогу':'Dialogue prompt strategy',
+ 'Новые стратегии экспериментальные; название не указывает модель Perchance. Применяются к промпту по диалогу, а не к штатным шаблонам Image Generation.':'New strategies are experimental; their names do not identify the Perchance model. They apply to dialogue prompts, not the built-in Image Generation templates.',
  'SillyTavern собрал пустой контекст. Увеличьте размер контекста или уменьшите резерв ответа.':'SillyTavern assembled an empty context. Increase the context size or reduce the response reserve.',
  'Резерв ответа должен быть меньше размера контекста. Увеличьте размер контекста или уменьшите резерв ответа.':'The response reserve must be smaller than the context size. Increase the context size or reduce the response reserve.',
  'Тест пройден. Изображение доступно в предпросмотре.':'Test passed. The image is available in the preview.',

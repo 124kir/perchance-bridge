@@ -10,6 +10,7 @@ import {fixture} from './companion-fixture.mjs';
 import {summarizeModelProbe} from '../prompt-diagnostics.mjs';
 import {requestChatPrompt,promptTokenLimit} from '../prompt-builder.mjs';
 import {translate} from '../i18n.mjs';
+import {promptStrategy, PROMPT_STRATEGIES} from '../prompt-strategies.mjs';
 const source=await readFile(new URL('../index.js',import.meta.url),'utf8');
 const professionalCatalogue=JSON.parse(await readFile(new URL('../professional-styles.json',import.meta.url),'utf8'));
 function setup(language='ru') {
@@ -36,7 +37,7 @@ function setup(language='ru') {
  const document={readyState:'loading',getElementById:id=>id==='extensions_settings2'?mount:id==='extensionsMenu'?menu:elements.get(id),createElement:()=>element(),addEventListener(){}};
  const popups=[];
  const open=()=>{calls.push(['open']);const p={closed:false,location:{href:'about:blank'},close(){this.closed=true;}};popups.push(p);return p;};
- const context={...presets,translate,getMultimodalCaption:async()=>{calls.push(['caption']);return 'distinctive red hair';},openPerchanceChannel:async()=>open(),requestChatPrompt,promptTokenLimit,summarizeModelProbe,professionalCatalogue,ALLOWED_RESOLUTIONS,findImageTag,markdownImage,requestImage:(...args)=>transport(...args),SillyTavern:{getContext:()=>c},
+ const context={...presets,translate,promptStrategy,getMultimodalCaption:async()=>{calls.push(['caption']);return 'distinctive red hair';},openPerchanceChannel:async()=>open(),requestChatPrompt,promptTokenLimit,summarizeModelProbe,professionalCatalogue,ALLOWED_RESOLUTIONS,findImageTag,markdownImage,requestImage:(...args)=>transport(...args),SillyTavern:{getContext:()=>c},
   document,window:{open,toastr:{info(){},error(){}}},AbortController,console,Blob,URL,setTimeout,clearTimeout,
   createImageBitmap:async()=>({close(){}}),
   Image:class {naturalWidth=1;naturalHeight=1;set src(value){queueMicrotask(()=>this.onload?.());}},
@@ -52,6 +53,17 @@ function setup(language='ru') {
  context.testAPI.initialize();
  return {c,calls,elements,commands,handlers,menu,mount,popups,api:context.testAPI,setTransport:f=>transport=f,setConnector:f=>context.openPerchanceChannel=f,setCaption:f=>context.getMultimodalCaption=f};
 }
+test('strategy selection is saved and used for dialogue but not native templates',async()=>{
+ const h=setup();
+ assert.equal(h.elements.get('pb_prompt_strategy').value,'legacy');
+ h.elements.get('pb_prompt_strategy').listeners.change({target:{value:'hybrid'}});
+ assert.equal(h.api.settings().promptStrategy,'hybrid');
+ await h.api.draftFromChat();
+ assert.equal(h.calls.find(x=>x[0]==='draft')[1],PROMPT_STRATEGIES.hybrid);
+ await h.api.draftFromChat(5);
+ assert.equal(h.calls.filter(x=>x[0]==='draft').at(-1)[1],'native portrait of Synthetic');
+ assert.equal(h.api.settings().styles[0].name,'Mine');
+});
 test('language defaults to English and changing it preserves existing settings',()=>{
  const h=setup('en');
  delete h.c.extensionSettings.perchance_bridge.language;
