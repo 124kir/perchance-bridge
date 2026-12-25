@@ -120,6 +120,10 @@ const english = {
  'Подключенная вкладка закрыта или недоступна. Канал нужно подключить заново.':'The connected tab is closed or unavailable. Reconnect the channel.', 'Генерация отменена':'Generation cancelled', 'Некорректная ссылка изображения':'Invalid image link',
  'SillyTavern не собрал контекст со служебной инструкцией. Запрос к модели не отправлен.':'SillyTavern did not assemble the context with its instruction. No model request was sent.',
  'После удаления служебных блоков в ответе не осталось визуального промпта.':'No visual prompt remained after removing internal blocks.',
+ 'Итоговый негативный промпт':'Final negative prompt',
+ 'Perchance rigen может добавить описание референса после отправки. Это внешняя обработка.':'Perchance rigen may add a description of the reference after submission. This processing happens in Perchance.',
+ 'Генерация отменена. Дожидаемся завершения текущего шага.':'Generation cancelled. Waiting for the current step to finish.',
+ 'Генерация отменена. Уже начатое сохранение или добавление в чат могло завершиться.':'Generation cancelled. A save or chat update already started may have completed.',
 };
 const entries = Object.entries(english).sort((a, b) => b[0].length - a[0].length);
 export function translate(text, language = 'en') {

@@ -11,7 +11,18 @@ import {summarizeModelProbe} from '../prompt-diagnostics.mjs';
 import {requestChatPrompt,promptTokenLimit} from '../prompt-builder.mjs';
 import {translate} from '../i18n.mjs';
 import {promptStrategy, PROMPT_STRATEGIES} from '../prompt-strategies.mjs';
+import {createGenerationController, runImageBatch} from '../generation-controller.mjs';
+import {createImageRequest, createPromptPipeline, normalizeImageDraft, requestImageDraft} from '../prompt-pipeline.mjs';
+import {createPerchanceProvider} from '../perchance-provider.mjs';
+import {createPortraitInterface} from '../portrait-interface.mjs';
 const source=await readFile(new URL('../index.js',import.meta.url),'utf8');
+async function waitFor(predicate) {
+ const until=Date.now()+1000;
+ while(!predicate()){
+  assert.ok(Date.now()<until,'Expected test boundary was not reached');
+  await new Promise(resolve=>setTimeout(resolve,1));
+ }
+}
 const professionalCatalogue=JSON.parse(await readFile(new URL('../professional-styles.json',import.meta.url),'utf8'));
 function setup(language='ru') {
  const elements=new Map(), handlers=new Map(), commands=new Map(), calls=[];
@@ -34,6 +45,7 @@ function setup(language='ru') {
   getRequestHeaders:()=>({'Content-Type':'application/json'}),
   SlashCommandParser:{addCommandObject:o=>commands.set(o.name,o.callback)},SlashCommand:{fromProps:o=>o},SlashCommandArgument:{fromProps:o=>o},ARGUMENT_TYPE:{STRING:'string'}};
  let transport = async (prompt,opts)=>{calls.push(['request',prompt,opts]);return {dataUrl:'data:image/png;base64,AAAA'};};
+ let upload = async()=>({ok:true,json:async()=>({path:'/synthetic/image.png'})});
  const document={readyState:'loading',getElementById:id=>id==='extensions_settings2'?mount:id==='extensionsMenu'?menu:elements.get(id),createElement:()=>element(),addEventListener(){}};
  const popups=[];
  const open=()=>{calls.push(['open']);const p={closed:false,location:{href:'about:blank'},close(){this.closed=true;}};popups.push(p);return p;};
@@ -46,12 +58,16 @@ function setup(language='ru') {
    if(url==='/synthetic-avatar')return {ok:true,blob:async()=>new Blob(['synthetic'],{type:'image/png'})};
    if(url.startsWith('data:'))return {blob:async()=>new Blob(['synthetic'],{type:'image/png'})};
    if(url==='https://user.uploads.dev/synthetic.jpg')return {ok:true,blob:async()=>new Blob(['synthetic'],{type:'image/png'})};
-   calls.push(['upload',JSON.parse(opts.body)]);return {ok:true,json:async()=>({path:'/synthetic/image.png'})};
+   calls.push(['upload',JSON.parse(opts.body)]);return upload();
   }};
  vm.createContext(context);
+ let modifierLoader;
+ Object.assign(context,{createGenerationController,runImageBatch,createImageRequest,normalizeImageDraft,requestImageDraft,createPortraitInterface,
+  createPerchanceProvider:options=>createPerchanceProvider({...options,request:(...args)=>context.requestImage(...args),open:(...args)=>context.openPerchanceChannel(...args)}),
+  createPromptPipeline:options=>createPromptPipeline({...options,applyModifications:Boolean(modifierLoader),loadModifiers:modifierLoader})});
  vm.runInContext(source.replace(/^import .*;\r?\n/gm,'')+'\nglobalThis.testAPI={initialize,generate,draftFromChat,captureNativePrompt,settings,onMessageRendered};',context);
  context.testAPI.initialize();
- return {c,calls,elements,commands,handlers,menu,mount,popups,api:context.testAPI,setTransport:f=>transport=f,setConnector:f=>context.openPerchanceChannel=f,setCaption:f=>context.getMultimodalCaption=f};
+ return {c,calls,elements,commands,handlers,menu,mount,popups,portrait:context.PerchanceBridgePortrait,api:context.testAPI,setTransport:f=>transport=f,setUpload:f=>upload=f,setConnector:f=>context.openPerchanceChannel=f,setCaption:f=>context.getMultimodalCaption=f,setModifiers:f=>modifierLoader=f};
 }
 test('strategy selection is saved and used for dialogue but not native templates',async()=>{
  const h=setup();
@@ -210,15 +226,59 @@ test('native tool conflict blocks Perchance and tags are suppressed in tool mode
 test('concurrent requests rejected; switched chat gets no image; original result retained in preview',async()=>{
  const h=setup();let resolve;h.setTransport(()=>new Promise(r=>resolve=r));
  const p=h.api.generate('apple');await assert.rejects(h.api.generate('second'),/уже/);
+ await waitFor(()=>resolve);
  h.c.currentId='different';h.c.chat=[];resolve({dataUrl:'data:image/png;base64,AAAA'});await p;
  assert.equal(h.c.chat.length,0);assert.equal(h.elements.get('pb_preview').src,'/synthetic/image.png');
  assert.match(h.elements.get('pb_status').textContent,/Чат изменился/);
 });
 test('cancel prevents save and posting even if transport later resolves',async()=>{
  const h=setup();let resolve;h.setTransport(()=>new Promise(r=>resolve=r));
- const p=h.api.generate('apple');await new Promise(resolve=>setImmediate(resolve));
+ const p=h.api.generate('apple');await waitFor(()=>resolve);
  const rejected=assert.rejects(p);h.elements.get('pb_cancel').click();resolve({dataUrl:'data:image/png;base64,AAAA'});
  await rejected;assert.equal(h.calls.filter(x=>x[0]==='upload').length,0);assert.equal(h.c.chat.length,1);
+});
+test('cancellation during save never starts a chat publication', async ()=>{
+ const h=setup();
+ let finishUpload;
+ h.setUpload(()=>new Promise(resolve=>finishUpload=resolve));
+ const job=h.api.generate('apple');
+ const rejected=assert.rejects(job,{name:'AbortError'});
+ await waitFor(()=>finishUpload);
+ h.elements.get('pb_cancel').click();
+ assert.equal(h.elements.get('pb_generate').disabled,true);
+ finishUpload({ok:true,json:async()=>({path:'/synthetic/already-saved.png'})});
+ await rejected;
+ assert.equal(h.elements.get('pb_generate').disabled,false);
+ assert.equal(h.c.chat.length,1);
+ assert.equal(h.elements.get('pb_preview').src,undefined);
+});
+test('cancellation during chat publication preserves the started save and stops the series',async()=>{
+ const h=setup();
+ h.api.settings().imageCount=3;
+ let finish;
+ h.c.saveChat=()=>new Promise(resolve=>finish=resolve);
+ const job=h.api.generate('apple');
+ const rejected=assert.rejects(job,{name:'AbortError'});
+ await waitFor(()=>finish);
+ h.elements.get('pb_cancel').click();
+ assert.equal(h.elements.get('pb_generate').disabled,true);
+ finish();
+ await rejected;
+ assert.equal(h.c.chat.length,2);
+ assert.equal(h.calls.filter(([kind])=>kind==='request').length,1);
+ assert.match(h.elements.get('pb_status').textContent,/Получено 1 из 3/);
+});
+test('generation reserves the operation before loading optional prompt processing',async()=>{
+ const h=setup();
+ let finishLoading;
+ h.setModifiers(()=>new Promise(resolve=>finishLoading=resolve));
+ const first=h.api.generate('first image');
+ const second=h.api.generate('second image');
+ assert.equal(h.elements.get('pb_generate').disabled,true);
+ finishLoading({});
+ await assert.rejects(second,/уже/);
+ await first;
+ assert.deepEqual(h.calls.filter(([kind])=>kind==='request').map(call=>call[1]),['first image, cinematic']);
 });
 test('chat switch during an awaited message event does not render or save to new chat',async()=>{
  const h=setup();h.c.eventTypes.MESSAGE_RECEIVED='received';
@@ -234,6 +294,7 @@ test('switching characters with the same chat name and shared array keeps the im
  let finish;
  h.setTransport(()=>new Promise(resolve=>{finish=resolve;}));
  const job=h.api.generate('scene of the first character');
+ await waitFor(()=>finish);
  h.c.characterId=1;
  h.c.chat.splice(0,h.c.chat.length,{mes:'scene of the second character'});
  finish({dataUrl:'data:image/png;base64,AAAA'});
@@ -308,6 +369,7 @@ test('cancelling the red apple check discards a late result without changing dra
  let finish;
  h.setTransport(()=>new Promise(resolve=>{finish=resolve;}));
  const job=h.elements.get('pb_test').click();
+ await waitFor(()=>finish);
  h.elements.get('pb_cancel').click();
  finish({dataUrl:'data:image/png;base64,AAAA'});
  await job;
@@ -403,6 +465,7 @@ test('review blocks transmission, applies edits once and confirms the entire bat
  const h=setup();h.api.settings().imageCount=3;let approve;
  h.c.callGenericPopup=async()=>new Promise(resolve=>approve=resolve);
  const pending=h.api.generate('apple');
+ await waitFor(()=>approve);
  assert.equal(h.calls.filter(c=>c[0]==='request').length,0);
  assert.match(h.elements.get('pb_review_summary').textContent,/Картинок: 3/);
  assert.equal(h.elements.get('pb_review_final').value,'apple, cinematic');
@@ -422,6 +485,27 @@ test('cancel or close in preview sends no image request and saves no chat',async
   assert.equal(h.c.chat.length,1);assert.match(h.elements.get('pb_status').textContent,/отменено до отправки/);
  }
 });
+test('the payload matches the reviewed positive and negative after editing',async()=>{
+ const h=setup();
+ h.setModifiers(async()=>({applySafeModifications:(prompt,negative)=>({
+  prompt:prompt+' with soft light', negative:negative+' haze',
+ })}));
+ let approved;
+ h.c.callGenericPopup=async(content,type,value,options)=>{
+  const prompt=h.elements.get('pb_review_prompt');
+  const negative=h.elements.get('pb_review_negative');
+  prompt.value='stone bridge';
+  negative.value='heavy';
+  negative.listeners.input();
+  assert.equal(options.onClosing({result:1}),true);
+  approved=[h.elements.get('pb_review_final').value,h.elements.get('pb_review_final_negative').value];
+  assert.deepEqual(approved,['stone bridge with soft light, cinematic','heavy haze']);
+  return 1;
+ };
+ await h.api.generate('apple');
+ const request=h.calls.find(([kind])=>kind==='request');
+ assert.deepEqual([request[1],request[2].negativePrompt],approved);
+});
 test('review validates empty and oversized prompts, allowing correction before submission',async()=>{
  const h=setup();let checked=false;
  h.c.callGenericPopup=async(content,type,value,options)=>{
@@ -437,7 +521,7 @@ test('review validates empty and oversized prompts, allowing correction before s
 });
 test('chat switch during prompt review cancels before transmission',async()=>{
  const h=setup();let approve;h.c.callGenericPopup=()=>new Promise(resolve=>approve=resolve);
- const pending=h.api.generate('apple');h.c.currentId='changed';approve(1);await pending;
+ const pending=h.api.generate('apple');await waitFor(()=>approve);h.c.currentId='changed';approve(1);await pending;
  assert.equal(h.calls.filter(c=>c[0]==='request').length,0);
  assert.match(h.elements.get('pb_status').textContent,/Чат изменился во время проверки/);
 });
@@ -445,6 +529,7 @@ test('native popup is closed on cancellation while waiting for approval',async()
  const h=setup();let dismiss,closed=0;
  h.c.Popup=class{show(){return new Promise(resolve=>dismiss=resolve);}async complete(result){closed++;dismiss(result);}};
  const pending=h.api.generate('apple');const rejected=assert.rejects(pending);
+ await waitFor(()=>dismiss);
  h.elements.get('pb_cancel').click();await rejected;
  assert.equal(closed,1);assert.equal(h.calls.filter(c=>c[0]==='request').length,0);
 });
@@ -481,7 +566,9 @@ test('empty model reply opens a blank manual editor and sends only the user corr
 test('cancelling manual recovery sends nothing and preserves the previous saved prompt',async()=>{
  const h=setup();h.api.settings().lastPrompt='previous saved prompt';h.elements.get('pb_prompt').value='previous saved prompt';
  h.c.generateQuietPrompt=async()=>'<think>internal reasoning</think>';
- h.c.callGenericPopup=async()=>null;await h.commands.get('perchance-chat')({},'');
+ let opened=false;
+ h.c.callGenericPopup=async()=>{opened=true;return null;};await h.commands.get('perchance-chat')({},'');
+ assert.equal(opened,true);
  assert.equal(h.calls.filter(c=>c[0]==='request').length,0);assert.equal(h.api.settings().lastPrompt,'previous saved prompt');
 });
 test('other model errors do not trigger manual recovery or send an image',async()=>{
@@ -496,4 +583,56 @@ test('automatic tag can be retried after generation fails',async()=>{
  h.setTransport(async()=>{if(++attempts===1)throw Error('temporary failure');return {dataUrl:'data:image/png;base64,AAAA'};});
  await h.api.onMessageRendered(0);assert.equal(h.c.chat[0].mes,'[PERCHANCE: apple]');
  await h.api.onMessageRendered(0);assert.equal(attempts,2);assert.match(h.c.chat[0].mes,/!\[Perchance image\]/);
+});
+
+test('Portrait v1 shares the connected Bridge and leaves chat and upload untouched', async () => {
+ const h=setup();
+ h.api.settings().transport='tab';
+ h.setConnector(async()=>({sessionId:'a'.repeat(32),companionVersion:'0.6.1',reference:false}));
+ await h.elements.get('pb_connect').listeners.click();
+ const before=h.c.chat.length;
+ assert.equal(h.portrait.version,1);
+ assert.equal(h.portrait.capabilities().textConnected,true);
+ const result=await h.portrait.generate({prompt:'synthetic test portrait',resolution:'512x512'});
+ assert.equal(result.images.length,1);
+ assert.equal(h.calls.filter(item=>item[0]==='request').length,1);
+ assert.equal(h.c.chat.length,before);
+ assert.equal(h.calls.filter(item=>['upload','message','save'].includes(item[0])).length,0);
+});
+
+test('Portrait shares chat operation ownership during preparation and cancellation', async () => {
+ const h=setup();
+ h.api.settings().transport='tab';
+ h.setConnector(async()=>({sessionId:'a'.repeat(32),companionVersion:'0.6.1',reference:false}));
+ await h.elements.get('pb_connect').listeners.click();
+ const spec={prompt:'portrait fixture',resolution:'512x512',count:2};
+
+ const chat=h.api.generate('chat fixture');
+ await waitFor(()=>h.elements.get('pb_cancel').disabled===false);
+ await assert.rejects(h.portrait.generate(spec), /bridge-busy/);
+ await assert.rejects(h.portrait.connect(), /bridge-busy/);
+ h.elements.get('pb_cancel').listeners.click();
+ await assert.rejects(chat, { name:'AbortError' });
+
+ const calls=[];
+ let finish;
+ h.setTransport((prompt,options)=>{
+  calls.push({prompt,options});
+  return new Promise(resolve=>finish=resolve);
+ });
+ const progress=[];
+ const portrait=h.portrait.generate({...spec,onProgress:image=>progress.push(image)});
+ await waitFor(()=>calls.length===1);
+ assert.equal(h.elements.get('pb_generate').disabled,true);
+ await assert.rejects(h.api.generate('another chat operation'), /уже выполняется/);
+ h.elements.get('pb_cancel').listeners.click();
+ assert.equal(calls[0].options.signal.aborted,true);
+ assert.equal(h.portrait.busy(),true);
+ await assert.rejects(h.portrait.generate(spec), /bridge-busy/);
+ finish({dataUrl:'data:image/png;base64,AAAA'});
+ await assert.rejects(portrait,{name:'AbortError'});
+ assert.equal(h.portrait.busy(),false);
+ assert.equal(h.elements.get('pb_generate').disabled,false);
+ assert.equal(calls.length,1);
+ assert.deepEqual(progress,[]);
 });

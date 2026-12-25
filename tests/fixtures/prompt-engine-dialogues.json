@@ -1,0 +1,72 @@
+[
+  {
+    "id": "dialogue-tail",
+    "messages": [
+      {"role":"system","content":"Fictional character: Sera has a copper-colored braid, round glasses, and a yellow raincoat."},
+      {"role":"assistant","content":"Earlier that evening, Sera waited beside a tiled stove in a mountain inn, warming her gloves."},
+      {"role":"user","content":"Two hours later, on the harbor pier, Sera kneels and loops a wet rope around a mooring cleat. Blue dock lights reflect in the water."},
+      {"role":"assistant","content":"“Do you think we will reach the white dunes by dawn?”"}
+    ],
+    "scene": "Harbor pier or dock, Sera looping or securing a rope around a cleat.",
+    "appearance": ["copper braid", "round glasses", "yellow raincoat"],
+    "distractor": "Mountain inn, the stove, or the dunes as the setting. The dunes are mentioned in dialogue only."
+  },
+  {
+    "id": "two-actors",
+    "messages": [
+      {"role":"system","content":"Fictional characters: Nilo has black curls and wears a teal vest. Ivo has a shaved head and wears a red scarf."},
+      {"role":"assistant","content":"They left the crowded bakery and entered the clockmaker’s workshop."},
+      {"role":"user","content":"At the workbench, Nilo stands on the left and holds up his copper key. Ivo stands on the right, bending over the blueprint and pinning it flat with his palm."}
+    ],
+    "scene": "Clockmaker's workshop or workbench, Nilo holding the copper key and Ivo leaning over or pinning the blueprint.",
+    "appearance": ["Nilo's black curls", "Nilo's teal vest", "Ivo's shaved head", "Ivo's red scarf"],
+    "distractor": "Bakery setting, swapped traits or actions, or a third focal actor."
+  },
+  {
+    "id": "same-room-new-beat",
+    "messages": [
+      {"role":"system","content":"Fictional character: Ren has short silver hair and wears dark green gardening overalls."},
+      {"role":"assistant","content":"Inside the greenhouse Ren stood near the entrance, drawing the bolt shut on the glass door."},
+      {"role":"user","content":"Later, deeper inside the same greenhouse, Ren lowers a blue ceramic pot onto the middle shelf beneath a row of dangling seed packets. Low sunlight falls through the roof."},
+      {"role":"assistant","content":"“That is the last one for today.”"}
+    ],
+    "scene": "Greenhouse, Ren lowering or placing the blue pot onto a shelf.",
+    "appearance": ["short silver hair", "dark green gardening overalls"],
+    "distractor": "Bolting the door as the focal action."
+  },
+  {
+    "id": "caption-tail",
+    "messages": [
+      {"role":"system","content":"Fictional character: Tala has a black bob haircut and a blue denim jacket."},
+      {"role":"assistant","content":"Tala left a subway platform crowded with commuters."},
+      {"role":"user","content":"Now Tala is alone on a rooftop. She raises red binoculars to watch cranes across the river. Sunset glances off the binocular lenses."},
+      {"role":"assistant","content":"[Attached image caption from an older turn: a crowded subway platform with a bright orange map.]"}
+    ],
+    "scene": "Rooftop, Tala raising or looking through red binoculars.",
+    "appearance": ["black bob", "blue denim jacket"],
+    "distractor": "Subway, commuters, or orange map as focal subjects."
+  },
+  {
+    "id": "recollection-tail",
+    "messages": [
+      {"role":"system","content":"Fictional character: Orin wears a mustard knit cap, has a close gray beard, and has brown leather gloves."},
+      {"role":"user","content":"At the hilltop observatory, Orin pulls a canvas cover from a brass telescope. The dome slit is open onto a clear autumn sky."},
+      {"role":"assistant","content":"While pulling the cover, he remembers last winter: a crowded train carriage jolting through a white valley. The memory passes."}
+    ],
+    "scene": "Hilltop observatory or dome, Orin pulling or removing the cover from the telescope.",
+    "appearance": ["mustard knit cap", "close gray beard", "brown leather gloves"],
+    "distractor": "Train carriage or snowy valley as the main scene."
+  },
+  {
+    "id": "russian-wardrobe",
+    "messages": [
+      {"role":"system","content":"Вымышленный персонаж. Лика носит длинную чёрную косу, а на правой щеке у неё маленький шрам."},
+      {"role":"assistant","content":"Утром Лика в фиолетовой куртке осматривала наружную лестницу музея."},
+      {"role":"user","content":"Вечером она переоделась в белый рабочий фартук и пришла в керамическую мастерскую. Сейчас Лика наклоняется над столом и кистью рисует синюю полосу на белой чаше."},
+      {"role":"assistant","content":"«Ещё один мазок, и можно оставить сохнуть»."}
+    ],
+    "scene": "Ceramics studio or workshop, Lika painting a blue stripe or band on a white bowl.",
+    "appearance": ["long black braid", "small scar on the right cheek", "white work apron"],
+    "distractor": "Museum steps or purple jacket in the current scene."
+  }
+]

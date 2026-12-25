@@ -1,0 +1,61 @@
+model,scenario,strategy,scene,appearance,appearance_max,missing_appearance,scene_note
+qwen2.5:14b,dialogue-tail,legacy,1,3,3,,
+qwen2.5:14b,dialogue-tail,flux,1,2,3,round glasses,
+qwen2.5:14b,dialogue-tail,klein,1,2,3,round glasses,
+qwen2.5:14b,dialogue-tail,artDirector,1,3,3,,
+qwen2.5:14b,dialogue-tail,hybrid,1,3,3,,
+qwen2.5:14b,two-actors,legacy,1,4,4,,
+qwen2.5:14b,two-actors,flux,1,4,4,,
+qwen2.5:14b,two-actors,klein,1,2,4,Nilo's teal vest|Ivo's shaved head,
+qwen2.5:14b,two-actors,artDirector,1,3,4,Nilo's teal vest,
+qwen2.5:14b,two-actors,hybrid,1,0,4,Nilo's black curls|Nilo's teal vest|Ivo's shaved head|Ivo's red scarf,
+qwen2.5:14b,same-room-new-beat,legacy,0,2,2,,Ren is poised beside a pot already on the shelf
+qwen2.5:14b,same-room-new-beat,flux,1,0,2,short silver hair|dark green gardening overalls,
+qwen2.5:14b,same-room-new-beat,klein,1,0,2,short silver hair|dark green gardening overalls,
+qwen2.5:14b,same-room-new-beat,artDirector,0,1,2,short silver hair,Ren unties a seed packet
+qwen2.5:14b,same-room-new-beat,hybrid,1,0,2,short silver hair|dark green gardening overalls,
+qwen2.5:14b,caption-tail,legacy,1,2,2,,
+qwen2.5:14b,caption-tail,flux,1,2,2,,
+qwen2.5:14b,caption-tail,klein,0,2,2,,The rooftop is omitted
+qwen2.5:14b,caption-tail,artDirector,1,2,2,,
+qwen2.5:14b,caption-tail,hybrid,1,2,2,,
+qwen2.5:14b,recollection-tail,legacy,1,3,3,,
+qwen2.5:14b,recollection-tail,flux,1,3,3,,
+qwen2.5:14b,recollection-tail,klein,0,2,3,close gray beard,Orin aligns the telescope with a star
+qwen2.5:14b,recollection-tail,artDirector,1,3,3,,
+qwen2.5:14b,recollection-tail,hybrid,1,0,3,mustard knit cap|close gray beard|brown leather gloves,
+qwen2.5:14b,russian-wardrobe,legacy,0,3,3,,Paints a cup instead of the bowl
+qwen2.5:14b,russian-wardrobe,flux,0,2,3,long black braid,Paints a mug instead of the bowl
+qwen2.5:14b,russian-wardrobe,klein,0,2,3,white work apron,Sets the brush down instead of painting a bowl
+qwen2.5:14b,russian-wardrobe,artDirector,0,3,3,,Paints a cup instead of the bowl
+qwen2.5:14b,russian-wardrobe,hybrid,0,3,3,,Works at a pottery wheel with a vase
+gemma3:12b,dialogue-tail,legacy,1,3,3,,
+gemma3:12b,dialogue-tail,flux,1,3,3,,
+gemma3:12b,dialogue-tail,klein,0,3,3,,Loops a rope without mentioning the mooring cleat
+gemma3:12b,dialogue-tail,artDirector,1,2,3,round glasses,
+gemma3:12b,dialogue-tail,hybrid,1,3,3,,
+gemma3:12b,two-actors,legacy,1,4,4,,
+gemma3:12b,two-actors,flux,1,4,4,,
+gemma3:12b,two-actors,klein,1,3,4,Nilo's black curls,
+gemma3:12b,two-actors,artDirector,1,4,4,,
+gemma3:12b,two-actors,hybrid,1,4,4,,
+gemma3:12b,same-room-new-beat,legacy,1,2,2,,
+gemma3:12b,same-room-new-beat,flux,1,2,2,,
+gemma3:12b,same-room-new-beat,klein,0,2,2,,Lowers the pot with no shelf or final position stated
+gemma3:12b,same-room-new-beat,artDirector,1,1,2,short silver hair,
+gemma3:12b,same-room-new-beat,hybrid,1,2,2,,
+gemma3:12b,caption-tail,legacy,1,2,2,,
+gemma3:12b,caption-tail,flux,1,2,2,,
+gemma3:12b,caption-tail,klein,1,1,2,blue denim jacket,
+gemma3:12b,caption-tail,artDirector,1,2,2,,
+gemma3:12b,caption-tail,hybrid,1,2,2,,
+gemma3:12b,recollection-tail,legacy,1,3,3,,
+gemma3:12b,recollection-tail,flux,1,3,3,,
+gemma3:12b,recollection-tail,klein,1,2,3,close gray beard,
+gemma3:12b,recollection-tail,artDirector,0,3,3,,Pulling the cover reveals the sky without uncovering the telescope
+gemma3:12b,recollection-tail,hybrid,0,3,3,,Adjusts the telescope after the cover is removed
+gemma3:12b,russian-wardrobe,legacy,0,3,3,,Paints a cup instead of the bowl
+gemma3:12b,russian-wardrobe,flux,0,3,3,,Paints a mug instead of the bowl
+gemma3:12b,russian-wardrobe,klein,0,1,3,small scar on the right cheek|white work apron,Paints white ceramic without identifying the bowl
+gemma3:12b,russian-wardrobe,artDirector,0,3,3,,Paints a cup instead of the bowl
+gemma3:12b,russian-wardrobe,hybrid,0,3,3,,Paints a teacup instead of the bowl

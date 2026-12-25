@@ -1,0 +1,80 @@
+const strategies = {
+    legacy: 'Legacy',
+    flux: 'FLUX Optimized',
+    klein: 'Klein Optimized',
+    director: 'Art Director',
+    hybrid: 'Hybrid',
+};
+
+const scenes = [
+    {
+        id: 'portrait',
+        title: 'Портрет картографа',
+        context: 'Мара поворачивается к окну. Рука лежит на латунном компасе у горла. Поздний солнечный свет задевает шрам над левой бровью.',
+        check: 'Виден ли шрам с нужной стороны? Читаются ли жест, компас и направление света?',
+        image: 'portrait.jpg',
+        style: 'photo',
+        prompts: {
+            flux: "An adult cartographer with a copper-red bob and green eyes turns toward a window, one hand resting on the brass compass pendant at her throat. A photorealistic three-quarter portrait in a quiet map studio. Warm late-afternoon light catches the small scar above her left eyebrow, with parchment maps soft in the background.",
+            klein: "Mara turns toward the window, touching the brass compass pendant at her throat. Late-afternoon light from camera left draws a warm line across her copper-red bob and reveals the small scar above her left eyebrow. Her green eyes remain in soft fill, the parchment-covered desk falling away into the subdued shadows of the map studio.",
+            director: "Frame Mara at chest height in three-quarter view as she starts to turn toward the window, with the left brow still visible. Let the raised hand and brass compass pendant form the lower point of a triangle with her green eyes and copper-red bob. Late sun grazes the scar. The softly lit map desk anchors the foreground. Intimate naturalistic portrait.",
+            hybrid: "A copper-red-haired adult cartographer turns toward a window, fingers resting on her brass compass pendant. Three-quarter chest-up framing keeps her green eyes and the small scar above her left eyebrow legible. Warm late-afternoon window light skims her face, with a quiet desk of rolled maps in soft shadow. Naturalistic portrait.",
+        },
+    },
+    {
+        id: 'rain',
+        title: 'Неон и дождь',
+        context: 'Мара в тёмном плаще выходит под мигающую неоновую вывеску. На пустой мокрой улице отражается свет. Вдалеке виден трамвай.',
+        check: 'Остаётся ли трамвай в глубине? Различимы ли лицо, плащ и отражения на мокрой улице?',
+        image: 'rain.jpg',
+        referenceImage: 'rain-reference.jpg',
+        style: 'cinematic',
+        prompts: {
+            flux: "An adult woman with a wet copper-red bob steps beneath a flickering neon sign in a dark raincoat, a brass compass pendant at her throat. A cinematic night street scene in a medium shot. Pink neon reflects across the empty wet street while a distant tram's warm windows glow through the rain.",
+            klein: "Mara steps beneath a flickering neon sign as rain runs off her dark coat. Pink light from above brushes her wet copper-red bob, and a cooler street glow leaves her green eyes and left-brow scar softly visible. The brass compass at her throat catches a pinpoint of light. Far behind her, a tram's amber windows reflect in the empty street.",
+            director: "Hold a street-level medium shot as Mara steps into the edge of a flickering neon glow. Keep her dark raincoat and copper-red bob sharp; a side light reveals the green eyes, left-brow scar and brass compass. Run the tram tracks diagonally from the near puddles toward the small distant carriage. Pink reflections lead the eye through the otherwise empty rain-slick street.",
+            hybrid: "Mara steps beneath a flickering neon sign on an empty rain-soaked street at night. Her dark coat shines with water; pink side light catches her wet copper-red bob and brass compass pendant. Keep her green eyes and left-brow scar visible. A small amber-lit tram glows far back along the tracks. Cinematic medium shot with streaked puddle reflections.",
+        },
+    },
+    {
+        id: 'fantasy',
+        title: 'Город в корнях',
+        context: 'Мара разворачивает карту на ветреном обрыве. Внизу древний город держится за корни огромного светящегося дерева. Мосты уходят в облака. Зелёный плащ полощется на ветру.',
+        check: 'Мара держит развёрнутую карту? Город стоит на корнях? Мосты уходят в облака, а дерево читается по масштабу?',
+        image: 'fantasy.jpg',
+        style: 'fantasy',
+        prompts: {
+            flux: "A copper-red-haired cartographer unfolds a map on a windy cliff, her green cloak streaming and brass compass pendant catching the light. Wide fantasy concept art. An ancient city clings to the massive roots of a luminous tree below, with narrow bridges stretching into cloud and small windows showing the scale of the trunk.",
+            klein: "Mara unfolds a paper map on the windy cliff, her green cloak pulling sideways and copper-red bob lifting in the gust. Cool light from the enormous tree below grazes the brass compass at her throat. Warm windows reveal a city built into its twisting roots, with bridges disappearing into pale cloud beyond the cliff edge.",
+            director: "Compose a wide diagonal from Mara's open paper map in the near corner to the luminous tree rooted far below. Show the green cloak pulled sideways by the wind and the copper-red bob in partial profile. The brass compass pendant catches cool light from the roots. Tiny amber windows and bridges vanishing into cloud establish depth and scale in the fantasy landscape.",
+            hybrid: "A red-haired cartographer in a streaming green cloak unfolds a paper map on a windy cliff. Her brass compass pendant glints. Below, an ancient city is built along the roots of a colossal luminous tree; bridges extend from those roots into clouds. Wide fantasy illustration with the open map clear in the foreground and small warm city lights for scale.",
+        },
+    },
+    {
+        id: 'market',
+        title: 'Фестивальный рынок',
+        context: 'Мара смеётся и бежит по солнечному людному рынку, крепко держа бумажный свёрток. Сверху качаются фонари, в воздухе летят лепестки.',
+        check: 'Основное место — рынок? Видны свёрток, бег, фонари и лепестки?',
+        style: 'anime',
+        prompts: {
+            flux: "A green-eyed woman with a copper-red bob laughs as she runs through a sunlit festival market, clutching a paper parcel. An expressive anime frame with clean line art. Her brass compass pendant swings as paper lanterns sway above the crowded lane and petals drift through warm daylight.",
+            klein: "Mara laughs as she runs through a crowded festival market, a paper parcel tucked securely in her arms. Sunlight filters through a line of swaying paper lanterns and catches drifting petals beside her copper-red bob. Her green eyes and small left-brow scar are visible in the warm light. Bright cel-shaded anime.",
+            director: "Catch Mara mid-stride in an eye-level tracking shot through a sunlit festival market. Her laughing face and the parcel pressed to her chest form the focal pair; her copper-red bob and brass compass swing with the movement. Angle the rows of lanterns toward her, with a few bright petals in the foreground and the crowd breaking into softer shapes. Expressive cel animation.",
+            hybrid: "At a sunlit festival market, Mara laughs and runs between the crowded stalls with a paper parcel held tight against her chest. Show her copper-red bob, green eyes and swinging brass compass. Paper lanterns sway above the lane and petals cross the sunbeam. Eye-level anime action frame with clear outlines and sunlit colors.",
+        },
+    },
+    {
+        id: 'reunion',
+        title: 'Встреча на станции',
+        context: 'Мара и Элиас стоят по разные стороны маленького стола в тихом зале ожидания. Мара носит латунный компас. Элиас в потёртом тёмно-синем пальто смотрит на него.',
+        check: 'В кадре ровно двое главных героев? Чьи волосы, пальто и компас? Элиас смотрит на подвеску, а стол разделяет фигуры?',
+        image: 'reunion.jpg',
+        style: 'cinematic',
+        prompts: {
+            flux: "Two adults face each other across a small table in a station waiting room. Mara on the left has a copper-red bob and a brass compass pendant at her throat; Elias on the right, with short dark hair and a worn navy coat, looks down at her pendant. A cinematic two-shot in soft amber lamplight.",
+            klein: "Mara stands to the left of the small table, her copper-red bob rimmed by the waiting-room lamp. Across the table, short dark-haired Elias in a worn navy coat lowers his gaze to the brass compass hanging at Mara's throat. Warm overhead light reaches both faces, while the quiet station benches fade into shadow behind them.",
+            director: "Frame a restrained eye-level two-shot across a small table, with a readable gap between the figures. Mara on frame left faces Elias, her copper-red bob in warm rim light and the brass compass still at her throat. Elias on frame right wears a worn navy coat; let his lowered gaze lead to the pendant. An amber overhead lamp pools light on the table and the waiting room recedes into blue-gray shadow.",
+            hybrid: "In a quiet lamplit station waiting room, Mara stands left of a small table facing Elias on the right. Her copper-red bob and brass compass at her throat catch the amber light. Elias has short dark hair and a worn navy coat, his eyes lowered toward the pendant. An eye-level cinematic two-shot keeps both faces, the gaze and the table visible.",
+        },
+    },
+];

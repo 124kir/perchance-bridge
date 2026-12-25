@@ -50,7 +50,7 @@ try {
         });
     });
     browser = await chromium.launch({executablePath: chrome,headless:true});
-    const page = await browser.newPage();
+    const page = await browser.newPage({serviceWorkers:'block'});
     const captured = [];
     const imageRequests = [];
     const savedChats = [];
@@ -84,7 +84,8 @@ try {
         return route.continue();
     });
     await page.exposeBinding('captureFixtureImage',(_source,packet)=>imageRequests.push({
-        prompt:packet.prompt, hasReference:packet.options.referenceImage?.startsWith('data:image/jpeg;base64,') ?? false,
+        prompt:packet.prompt, negativePrompt:packet.options.negativePrompt,
+        hasReference:packet.options.referenceImage?.startsWith('data:image/jpeg;base64,') ?? false,
     }));
     await page.addInitScript(({image,base})=>{
         if(location.origin!==base)return;
@@ -123,16 +124,23 @@ try {
         const market=user('MARKET_MARKER Nera enters a festive market and reaches for a parcel under paper lanterns.');
         const imageLabel=ai('[Perchance image]',{media:[{url:'/fixture.jpg',type:'image',title:'IMAGE_TITLE_MARKER earlier cliff prompt',source:'generated'}]});
         c.chat.splice(0,c.chat.length,cliff);
-        window.lab={c,st,user,ai,cliff,station,market,imageLabel};
+        const waitFor=async (condition, label)=>{
+            const deadline=Date.now()+10000;
+            while(!condition()){
+                if(Date.now()>deadline)throw Error('Timed out waiting for '+label);
+                await new Promise(resolve=>setTimeout(resolve,25));
+            }
+        };
+        window.lab={c,st,user,ai,cliff,station,market,imageLabel,waitFor};
         return {api:c.mainApi,online:c.onlineStatus,version:document.querySelector('#pb_generate').closest('.inline-drawer')?.querySelector('b')?.textContent};
     });
     console.log('SETUP',JSON.stringify(setup));
-    assert.equal(setup.version,'Perchance Bridge 0.9.2');
+    assert.equal(setup.version,'Perchance Bridge 0.9.3');
     const traces={};
     const run=async (label, change, candidate=false)=>{
         const before=captured.length;
         const result=await page.evaluate(async ({change,candidate,bridge})=>{
-            const {c,st,cliff,station,market,imageLabel,user}=window.lab;
+            const {c,st,cliff,station,market,imageLabel,user,waitFor}=window.lab;
             switch(change){
                 case 'market':c.chat.push(station,imageLabel,market);break;
                 case 'translated':market.extra.display_text=market.mes;market.mes='MARKET_TRANSLATED Нера с зелёным пальто выходит на праздничный рынок под бумажными фонарями.';break;
@@ -172,7 +180,7 @@ try {
                 const button=document.querySelector(change==='latest'?'#pb_native_draft':'#pb_draft');
                 if(change==='latest')document.querySelector('#pb_native_mode').value='4';
                 button.click();
-                while(button.id==='pb_native_draft'?document.querySelector('#pb_draft').disabled:button.disabled)await new Promise(r=>setTimeout(r,25));
+                await waitFor(()=>!button.disabled,'draft controls');
                 return document.querySelector('#pb_status').textContent;
             }
             const {requestChatPrompt}=await import(bridge+'/prompt-builder.mjs');
@@ -222,28 +230,28 @@ try {
     assert.match(text(quietContext),/MARKET_TRANSLATED/);
     assert.equal(traces['raw last without model'].length,0);
     const proof=async()=>await page.evaluate(async () => {
-        const {c}=window.lab;
+        const {c,waitFor}=window.lab;
         document.querySelector('#pb_connect').click();
-        await new Promise(resolve=>setTimeout(resolve,150));
+        await waitFor(()=>!document.querySelector('#pb_connect').disabled,'Image API connection');
         const before=c.chat.length;
         const beforeSettings=JSON.stringify(c.extensionSettings.perchance_bridge);
         const editor=document.querySelector('#pb_prompt');
         editor.value='unsaved draft';
         document.querySelector('#pb_test').click();
-        while(!document.querySelector('#pb_cancel').disabled)await new Promise(r=>setTimeout(r,25));
+        await waitFor(()=>!document.querySelector('#pb_test').disabled,'diagnostic image');
         const sample={chat: c.chat.length-before,editor:editor.value,settingsPreserved:beforeSettings===JSON.stringify(c.extensionSettings.perchance_bridge),preview:document.querySelector('#pb_preview').getAttribute('src'),status:document.querySelector('#pb_status').textContent};
         const transfer=new DataTransfer();
         transfer.items.add(new File(['{"styles":[{}]}'],'bad.json',{type:'application/json'}));
         const styleImport=document.querySelector('#pb_import');
         styleImport.files=transfer.files;
         styleImport.dispatchEvent(new Event('change'));
-        while(styleImport.disabled)await new Promise(r=>setTimeout(r,25));
+        await waitFor(()=>!styleImport.disabled,'invalid style import');
         const invalidImportPreserved=beforeSettings===JSON.stringify(c.extensionSettings.perchance_bridge);
         const normal=await c.executeSlashCommandsWithOptions('/perchance a copper clock in a station');
         const ordinaryImage=c.chat.at(-1)?.extra?.media?.[0]?.url;
         document.querySelector('#pb_reference_use').checked=true;
         document.querySelector('#pb_connect').click();
-        await new Promise(resolve=>setTimeout(resolve,150));
+        await waitFor(()=>!document.querySelector('#pb_connect').disabled,'rigen connection');
         const reference=await c.executeSlashCommandsWithOptions('/perchance a green coat at a festival market');
         return {sample,invalidImportPreserved,normal:normal?.pipe,ordinaryImage,reference:reference?.pipe,referenceImage:c.chat.at(-1)?.extra?.media?.[0]?.url,status:document.querySelector('#pb_status').textContent,additions:c.chat.length-before};
     });
@@ -260,6 +268,49 @@ try {
     assert.match(result.referenceImage,/^\/user\/images\//);
     assert.deepEqual(savedChats,[200,200]);
     assert.deepEqual(imageRequests.map(i=>i.hasReference),[false,false,true]);
+
+    await page.evaluate(()=>{
+        const {c}=window.lab;
+        c.extensionSettings.perchance_bridge.reviewBeforeSend=true;
+        document.querySelector('#pb_prompt').value='x'.repeat(2100);
+        const button=document.querySelector('#pb_generate');
+        button.dispatchEvent(new Event('click'));
+        button.dispatchEvent(new Event('click'));
+    });
+    const review=page.locator('dialog[open]').filter({has:page.locator('#pb_review_prompt')});
+    await review.locator('#pb_review_prompt').waitFor();
+    assert.match(await review.locator('#pb_review_error').textContent(),/2000/);
+    assert.match(await review.locator('#pb_review_summary').textContent(),/processing happens in Perchance/);
+    await review.locator('.popup-button-ok').click();
+    assert.equal(await review.isVisible(),true);
+    assert.equal(imageRequests.length,3);
+    await review.locator('#pb_review_prompt').fill('stone bridge under lanterns');
+    await review.locator('#pb_review_negative').fill(' mist ');
+    const approved=await review.locator('#pb_review_final').inputValue();
+    const approvedNegative=await review.locator('#pb_review_final_negative').inputValue();
+    assert.equal(approvedNegative,'mist');
+    await review.locator('.popup-button-ok').click();
+    await page.waitForFunction(()=>!document.querySelector('#pb_generate').disabled);
+    assert.equal(imageRequests.length,4);
+    assert.deepEqual(imageRequests[3],{prompt:approved,negativePrompt:approvedNegative,hasReference:true});
+
+    responseText='   ';
+    const modelCalls=captured.length;
+    await page.evaluate(()=>{
+        window.lab.emptyRecovery=window.lab.c.executeSlashCommandsWithOptions('/perchance-chat');
+    });
+    await review.locator('#pb_review_prompt').waitFor();
+    assert.equal(await review.locator('#pb_review_prompt').inputValue(),'');
+    assert.equal(imageRequests.length,4);
+    await review.locator('#pb_review_prompt').fill('manual sketch of a lighthouse');
+    await review.locator('.popup-button-ok').click();
+    await page.evaluate(()=>window.lab.emptyRecovery);
+    assert.equal(captured.length,modelCalls+1);
+    assert.equal(imageRequests.length,5);
+    assert.equal(imageRequests[4].prompt,'manual sketch of a lighthouse');
+    assert.deepEqual(savedChats,[200,200,200,200]);
+    console.log('REVIEW',JSON.stringify({oversizedPromptCorrected:true,duplicateStartBlocked:true,
+        payloadMatchesPreview:true,emptyModelRecovered:true,imageRequests:imageRequests.length,savedChats}));
 }finally{
     try { await browser?.close(); }
     finally {

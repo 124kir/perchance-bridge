@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.3
+
+- Bring the 0.9.2 reliability fixes and all five dialogue prompt strategies onto one baseline. Legacy remains the default, with existing explicit strategy choices preserved.
+- Use one Generation Controller, Prompt Pipeline and Perchance provider for connected chat generation and the Portrait Studio v1 API. Share cancellation and the busy state across both entry points.
+- Keep the reviewed prompt and negative prompt together in the request, recover to the editor on an empty model reply, and keep late results from publishing into another chat.
+- Preserve the existing Image API and rigen companion protocol and diagnostics. Portrait Studio owns review and returned images. Companion remains at 0.6.1.
+- Add offline coverage for shared operation ownership, bidirectional cancellation and reference batches. Preserve Prompt Lab and the five-strategy evaluation in the source tree.
+
 ## 0.9.2 Reliability Update · 2026-12-06
 
 - Bind drafts, image attachments, tag replacements, and imported images to the original character or group and chat. Detect leaving and reopening a chat while work is pending.

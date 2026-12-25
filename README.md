@@ -46,7 +46,7 @@ Both use the same unedited automatic draft. The reference route sends the avatar
 
 ## Quick start
 
-Requires SillyTavern **1.19.0 or newer**, a browser with a userscript manager, and access to Perchance. The tab-based companion supports local SillyTavern on `localhost` or `127.0.0.1`. Extension version **0.9.2** uses companion **0.6.1**. See the [changelog](CHANGELOG.md).
+Requires SillyTavern **1.19.0 or newer**, a browser with a userscript manager, and access to Perchance. The tab-based companion supports local SillyTavern on `localhost` or `127.0.0.1`. Extension version **0.9.3** uses companion **0.6.1**. See the [changelog](CHANGELOG.md).
 
 1. In SillyTavern's **Extensions → Install extension**, enter `https://github.com/124kir/perchance-bridge`, or place this repository in `public/scripts/extensions/third-party/perchance-bridge`. Refresh SillyTavern.
 2. Install a userscript manager in the same browser. Create a userscript using the contents of [perchance-companion.user.js](perchance-companion.user.js), save it, and allow the hosts listed in its metadata. When upgrading, replace the old script with version 0.6.1.

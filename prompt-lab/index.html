@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+    <title>Prompt Lab · Perchance Bridge</title>
+    <link rel="stylesheet" href="style.css">
+    <script defer src="catalogue.js"></script>
+    <script defer src="archive.js"></script>
+    <script defer src="lab.js"></script>
+</head>
+<body>
+    <main>
+        <header class="masthead">
+            <div>
+                <h1>Prompt Lab</h1>
+                <p>Сравнение промптов для иллюстраций Perchance Bridge.</p>
+            </div>
+            <nav aria-label="Материалы">
+                <a href="../docs/prompt-lab.md">Методика</a>
+                <a href="https://perchance.org/ai-text-to-image-generator" target="_blank" rel="noopener noreferrer">Ручной генератор ↗</a>
+                <a href="https://perchance.org/perchance-ai-api" target="_blank" rel="noopener noreferrer">Image API ↗</a>
+                <a href="https://perchance.org/rigen" target="_blank" rel="noopener noreferrer">rigen ↗</a>
+            </nav>
+        </header>
+        <section class="scene" aria-labelledby="scene-title">
+            <div>
+                <label for="scene">Сцена showcase</label>
+                <select id="scene"></select>
+                <h2 id="scene-title"></h2>
+                <p id="context"></p>
+                <p class="continuity">Мара Вейл · медно-рыжее каре, зелёные глаза, небольшой шрам над левой бровью, латунный компас.</p>
+                <p id="check"></p>
+            </div>
+            <div id="archive" class="archive"></div>
+        </section>
+        <section class="comparison" aria-labelledby="compare">
+            <div class="section-head">
+                <div>
+                    <h2 id="compare">Два варианта</h2>
+                    <p>Скопируйте промпт, получите изображение вручную и добавьте файл в нужную колонку.</p>
+                </div>
+                <div class="actions">
+                    <button id="preset" type="button">Пресет showcase в обе колонки</button>
+                    <button id="export" type="button">Выгрузить журнал JSON</button>
+                </div>
+            </div>
+            <p id="comparison-status" class="comparison-status" aria-live="polite"></p>
+            <div id="variants" class="variants"></div>
+        </section>
+    </main>
+    <template id="variant">
+        <article class="variant">
+            <label class="strategy-label"><span></span><select data-strategy></select></label>
+            <div class="preview">
+                <p>Добавьте изображение после ручной генерации</p>
+                <img alt="" hidden>
+            </div>
+            <label class="file-label">Добавить изображение
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/avif">
+            </label>
+            <output class="image-status" aria-live="polite"></output>
+            <label>Промпт<textarea data-field="prompt" rows="5"></textarea></label>
+            <details>
+                <summary>Параметры и итоговый текст</summary>
+                <div class="params">
+                    <label>Размер
+                        <select data-field="resolution">
+                            <option value="512x512">512 × 512</option><option value="512x768">512 × 768</option>
+                            <option value="768x512">768 × 512</option><option value="768x768">768 × 768</option>
+                            <option value="">Не указан</option>
+                        </select>
+                    </label>
+                    <label>Seed<input data-field="seed" type="number" min="0" step="1" placeholder="Неизвестен"></label>
+                    <label>Guidance<input data-field="guidance" type="number" min="1" max="30" step="0.1" placeholder="Не указан"></label>
+                    <label>Маршрут
+                        <select data-field="route"><option value="standard">Image API</option><option value="rigen">rigen</option></select>
+                    </label>
+                </div>
+                <label>Референс, режим и сила<input data-field="reference" placeholder="Имя файла, режим, сила"></label>
+                <label>Описание, добавленное rigen<textarea rows="2" data-field="referenceDescription"></textarea></label>
+                <label>Стилевой суффикс<textarea rows="2" data-field="suffix"></textarea></label>
+                <label>Негативный промпт<textarea rows="2" data-field="negative" maxlength="1000"></textarea></label>
+                <label>Итоговый промпт<textarea class="composed" rows="3" readonly></textarea></label>
+            </details>
+            <div class="actions">
+                <button type="button" class="copy">Копировать итоговый</button>
+                <output class="prompt-status" aria-live="polite"></output>
+            </div>
+            <label>Наблюдения<textarea data-field="notes" rows="2" placeholder="Сцена, композиция, внешность и заметные артефакты"></textarea></label>
+        </article>
+    </template>
+</body>
+</html>

@@ -1,12 +1,16 @@
-import { requestImage, openPerchanceChannel, ALLOWED_RESOLUTIONS, findImageTag, markdownImage } from './perchance-client.mjs';
-import { BUILTIN_STYLES, normalizeStyles, validateStyleImport, selectedStyle, composePrompt, composeNegative } from './presets.mjs';
+import { ALLOWED_RESOLUTIONS, findImageTag, markdownImage } from './perchance-client.mjs';
+import { BUILTIN_STYLES, normalizeStyles, validateStyleImport, selectedStyle, composePrompt } from './presets.mjs';
 import professionalCatalogue from './professional-styles.json' with { type: 'json' };
 import { summarizeModelProbe } from './prompt-diagnostics.mjs';
-import { requestChatPrompt, promptTokenLimit } from './prompt-builder.mjs';
-import { promptStrategy } from './prompt-strategies.mjs';
+import { promptTokenLimit } from './prompt-builder.mjs';
+import { createImageRequest, createPromptPipeline, normalizeImageDraft, requestImageDraft } from './prompt-pipeline.mjs';
 import { translate } from './i18n.mjs';
+import { createPortraitInterface } from './portrait-interface.mjs';
+import { createGenerationController, runImageBatch } from './generation-controller.mjs';
+import { createPerchanceProvider } from './perchance-provider.mjs';
 
 const KEY = 'perchance_bridge';
+const VERSION = '0.9.3';
 const TOOL_NAME = 'GeneratePerchanceImage';
 const DEFAULTS = {
     resolution: '768x768', negativePrompt: '', guidanceScale: 7, autoTags: false,
@@ -19,18 +23,16 @@ const DEFAULTS = {
 };
 function imageCount(value) { const n=Number(value);return Number.isInteger(n)?Math.max(1,Math.min(8,n)):1; }
 const ctx = () => SillyTavern.getContext();
-let running = false;
 let initialized = false;
 let ui = null;
-let activeController = null;
-let drafting = false;
-let channelWindow = null;
-let channelReady = false;
-let connecting = false;
-let chatFlow = null;
 let chatRevision = 0;
 const diagnostics = [];
 const processedMessages = new WeakSet();
+const generation = createGenerationController(updateOperationControls);
+const provider = createPerchanceProvider({ onConnectionChange: () => updateOperationControls() });
+globalThis.PerchanceBridgePortrait = createPortraitInterface({
+    generation, provider, onDiagnostic: event => diagnostic({ ...event, source: 'portrait' }),
+});
 
 function settings() {
     const c = ctx();
@@ -53,6 +55,15 @@ function settings() {
 function save() { ctx().saveSettingsDebounced(); }
 function tr(text) { return translate(text, settings().language); }
 function $(id) { return ui?.panel.querySelector(`#${id}`); }
+function updateOperationControls(operation = generation.active) {
+    const disabled = Boolean(operation || provider.connecting);
+    for (const id of ['pb_generate', 'pb_draft', 'pb_native_draft', 'pb_model_test', 'pb_test', 'pb_image_import', 'pb_connect']) {
+        const element = $(id);
+        if (element) element.disabled = disabled;
+    }
+    const cancel = $('pb_cancel');
+    if (cancel) cancel.disabled = !operation || operation.signal.aborted;
+}
 function status(msg, error = false) {
     if (ui) { ui.status.textContent = tr(msg); ui.status.classList.toggle('error', error); }
 }
@@ -75,34 +86,35 @@ function diagnostic(event) {
     diagnostics.push({ time: new Date().toISOString(), ...event });
     if (diagnostics.length > 80) diagnostics.shift();
     if ($('pb_diagnostics')) $('pb_diagnostics').textContent = diagnostics.map(e => JSON.stringify(e)).join('\n');
-    if (event.stage === 'complete') $('pb_channel').textContent = tr('Канал подтвердил получение результата');
-    if (event.stage === 'failed') $('pb_channel').textContent = `Канал: ${event.code}`;
+    const channelStatus = $('pb_channel');
+    if (!channelStatus) return;
+    if (event.stage === 'complete') channelStatus.textContent = tr('Канал подтвердил получение результата');
+    if (event.stage === 'failed') channelStatus.textContent = `Канал: ${event.code}`;
 }
 function assertToolExclusive() {
     const sd = ctx().extensionSettings.sd;
     if (sd?.function_tool || sd?.interactive_mode) throw Error('Выключи Use function tool и Interactive mode в штатном Image Generation: параллельные автоматические генераторы запрещены.');
 }
-function channelAvailable() { return settings().transport !== 'tab' || !!(channelReady && channelWindow && !channelWindow.closed); }
-function requireChannel() {
-    if (!channelAvailable()) {
-        const error = Error('Нет подключенного канала Perchance. Генерация из чата сейчас недоступна; окна автоматически не открываются.');
-        notice(error.message,true);throw error;
-    }
-    const reference=!!$('pb_reference_use')?.checked;
-    if(reference && settings().transport!=='tab') { const error=Error('Референс доступен только через вкладку Perchance.');notice(error.message,true);throw error; }
-    if(settings().transport==='tab' && !!channelWindow?.reference!==reference) { const error=Error('Подключите канал заново после изменения режима референса.');notice(error.message,true);throw error; }
+function selectedRoute() {
+    return provider.select({transport:settings().transport, reference:!!$('pb_reference_use')?.checked});
+}
+function requireRoute(route = selectedRoute()) {
+    if (route.connection === 'ready') return route;
+    const errors = {
+        'reference-unavailable': 'Референс доступен только через вкладку Perchance.',
+        'reference-mismatch': 'Подключите канал заново после изменения режима референса.',
+    };
+    const error = Error(errors[route.connection] ?? 'Нет подключенного канала Perchance. Генерация из чата сейчас недоступна; окна автоматически не открываются.');
+    notice(error.message, true);
+    throw error;
 }
 async function connectChannel() {
-    if (running || drafting || connecting) return;
-    connecting = true; $('pb_connect').disabled = true;
+    if (generation.active || provider.connecting) return;
     try {
-        channelReady = false;
-        channelWindow = await openPerchanceChannel({onDiagnostic:diagnostic,reference:!!$('pb_reference_use')?.checked});
-        channelReady = true;
+        await provider.connect({onDiagnostic:diagnostic,reference:!!$('pb_reference_use')?.checked});
         $('pb_channel').textContent = tr('Companion подтвердил связь. Работа генератора еще не проверена.');
         status('Канал подключен. Можно вызвать /perchance из диалога.');
-    } catch (error) { channelReady = false;notice(error.message,true); }
-    finally {connecting = false;$('pb_connect').disabled = false;}
+    } catch (error) { notice(error.message,true); }
 }
 function blobToDataURL(blob) {
     return new Promise((resolve, reject) => {
@@ -137,6 +149,7 @@ async function storeImage(result, c, signal) {
     const imageBlob = await (await fetch(dataUrl, { signal })).blob();
     const bitmap = await createImageBitmap(imageBlob);
     bitmap.close();
+    signal?.throwIfAborted();
     const format = match[1].toLowerCase().replace('jpeg', 'jpg');
     const upload = await fetch('/api/images/upload', {
         method: 'POST', headers: c.getRequestHeaders(), signal,
@@ -164,6 +177,36 @@ async function verifyExternalImage(src, signal) {
         if (signal?.aborted) { aborted(); return; }
         image.src = src;
     });
+}
+async function loadAvatarReference(context, chat, signal) {
+    const avatar = context.characters?.[context.characterId]?.avatar;
+    if (context.groupId || !avatar || typeof context.getThumbnailUrl !== 'function') {
+        throw Error('Откройте чат с одним персонажем и его аватаром.');
+    }
+    const response = await fetch(context.getThumbnailUrl('avatar',avatar), {signal});
+    if (!response.ok) throw Error('Не удалось загрузить аватар персонажа.');
+    const file = await response.blob();
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size > 5*1024*1024) {
+        throw Error('Аватар должен быть JPEG, PNG или WebP размером до 5 МБ.');
+    }
+    const reference = await blobToDataURL(file);
+    signal.throwIfAborted();
+    if (!isCurrentChat(chat)) throw Error('Чат изменился, генерация отменена.');
+    return reference;
+}
+async function resolveGeneratedImage(result, context, {saveLocally, diagnosticOnly, signal}) {
+    let image = {src:result.url, local:false};
+    if (diagnosticOnly) image.src = result.dataUrl || result.url;
+    else if (saveLocally || !result.url) {
+        try { image = await storeImage(result, context, signal); }
+        catch (error) {
+            signal.throwIfAborted();
+            if (!result.url) throw error;
+            diagnostic({stage:'upload-unavailable', code:'local-save'});
+        }
+    }
+    if (!image.local) await verifyExternalImage(image.src, signal);
+    return image;
 }
 async function postImageToChat(src, prompt, chat, options = {}) {
     const c = ctx();
@@ -209,22 +252,36 @@ function showImagePreview(src, prompt) {
     ui.lastComposed.textContent = prompt;
 }
 
-async function reviewImagePrompt(c,{prompt,negative,style,prefix,count,resolution,reviewNotice=''},signal){
+async function reviewImagePrompt(c,{prompt,negative,style,prepare,count,resolution,reviewNotice=''},signal){
     const content=document.createElement('div');content.className='pb-prompt-review';
-    content.innerHTML='<h3>Промпт перед отправкой в Perchance</h3><p id="pb_review_summary"></p><label for="pb_review_prompt">Описание — можно отредактировать</label><textarea id="pb_review_prompt" class="text_pole" rows="8"></textarea><label for="pb_review_negative">Негативный промпт — можно отредактировать</label><textarea id="pb_review_negative" class="text_pole" rows="2"></textarea><label for="pb_review_final">Итоговый промпт со стилем</label><textarea id="pb_review_final" class="text_pole" rows="4" readonly></textarea><p id="pb_review_error" role="alert"></p>';
-    content.innerHTML=tr(content.innerHTML);
+    content.innerHTML = tr(`
+        <h3>Промпт перед отправкой в Perchance</h3>
+        <p id="pb_review_summary"></p>
+        <label for="pb_review_prompt">Описание — можно отредактировать</label>
+        <textarea id="pb_review_prompt" class="text_pole" rows="8"></textarea>
+        <label for="pb_review_negative">Негативный промпт — можно отредактировать</label>
+        <textarea id="pb_review_negative" class="text_pole" rows="2"></textarea>
+        <label for="pb_review_final">Итоговый промпт со стилем</label>
+        <textarea id="pb_review_final" class="text_pole" rows="4" readonly></textarea>
+        <label for="pb_review_final_negative">Итоговый негативный промпт</label>
+        <textarea id="pb_review_final_negative" class="text_pole" rows="2" readonly></textarea>
+        <p id="pb_review_error" role="alert"></p>
+    `);
     const field=content.querySelector('#pb_review_prompt'),neg=content.querySelector('#pb_review_negative');
     const final=content.querySelector('#pb_review_final'),error=content.querySelector('#pb_review_error');
+    const finalNegative = content.querySelector('#pb_review_final_negative');
     field.value=prompt;neg.value=negative;
     content.querySelector('#pb_review_summary').textContent=settings().language==='ru'
         ? `${reviewNotice?reviewNotice+' ':''}Картинок: ${count}. Размер: ${resolution}. Стиль: ${style.name}. Стиль добавляется к описанию автоматически.`
         : `${reviewNotice?tr(reviewNotice)+' ':''}Images: ${count}. Resolution: ${resolution}. Style: ${style.name}. The style is added automatically.`;
+    let prepared;
     const validate=()=>{
         try{
-            final.value=composePrompt(field.value,style,prefix);
-            if(neg.value.trim().length>1000)throw Error('Негативный промпт длиннее 1000 символов.');
+            prepared=prepare(field.value,neg.value);
+            final.value=prepared.composed;
+            finalNegative.value=prepared.negative;
             error.textContent='';return true;
-        }catch(e){final.value='';error.textContent=tr(e.message);return false;}
+        }catch(e){prepared=null;final.value='';finalNegative.value='';error.textContent=tr(e.message);return false;}
     };
     field.addEventListener('input',validate);neg.addEventListener('input',validate);validate();
     const yes=c.POPUP_RESULT?.AFFIRMATIVE ?? 1, no=c.POPUP_RESULT?.CANCELLED ?? null;
@@ -243,127 +300,108 @@ async function reviewImagePrompt(c,{prompt,negative,style,prefix,count,resolutio
         signal.throwIfAborted();
         if(result!==yes)return null;
         if(!validate())throw Error(error.textContent);
-        return {prompt:field.value.trim(),negative:neg.value.trim(),composed:final.value};
+        return prepared;
     }finally{signal.removeEventListener('abort',abort);}
 }
 
 /** The same route is used by manual controls, tags, slash commands and the LLM tool. */
-async function generate(prompt, target = null, { auto = false, popup = null, forceReview=false, reviewNotice='', diagnosticOnly=false } = {}) {
-    if (running || drafting) {
+async function generate(prompt, target = null, { auto = false, route: reserved, forceReview=false, reviewNotice='', diagnosticOnly=false, operation: inherited } = {}) {
+    if ((!inherited && generation.active) || provider.connecting) {
         const error = Error('Генерация или подготовка промпта уже выполняется');
         notice(error.message,true);
         throw error;
     }
-    requireChannel();
-    let original = String(prompt || '').trim();
-    const usingReference = !!$('pb_reference_use')?.checked;
+    const route = requireRoute(reserved);
+    const original = String(prompt || '').trim();
+    const usingReference = route.capabilities.references > 0;
     const s = { ...settings() };
     if (diagnosticOnly && usingReference) {
         const error = Error('Для теста красного яблока отключите референс и подключите обычный канал.');
         notice(error.message,true);
         throw error;
     }
-    if(usingReference && s.removeBackground) { notice('Удаление фона в режиме референса не поддерживается. Выключите его.',true); throw Error('Удаление фона в режиме референса не поддерживается. Выключите его.'); }
+    if(!route.capabilities.removeBackground && s.removeBackground) { notice('Удаление фона в режиме референса не поддерживается. Выключите его.',true); throw Error('Удаление фона в режиме референса не поддерживается. Выключите его.'); }
     if(forceReview)s.reviewBeforeSend=true;
     const style = diagnosticOnly ? BUILTIN_STYLES[0] : selectedStyle(s);
     const prefix = diagnosticOnly ? '' : s.prefix;
-    let composed = s.reviewBeforeSend ? '' : composePrompt(original, style, prefix);
-    let negative = diagnosticOnly ? '' : composeNegative(s.negativePrompt, style);
     const c = ctx();
-    const chat = diagnosticOnly ? null : captureChat(c);
-    const count=target || diagnosticOnly ? 1 : imageCount(s.imageCount), results=[];
-    if(count>1 && s.transport==='tab' && !['0.5.0','0.6.0','0.6.1'].includes((popup||channelWindow)?.companionVersion)){
+    const chat = inherited?.chat ?? (diagnosticOnly ? null : captureChat(c));
+    const count=target || diagnosticOnly ? 1 : imageCount(s.imageCount);
+    if(count>route.maxCount){
         const error=Error('Для серии картинок обнови companion до 0.5.0 и подключи канал заново.');notice(error.message,true);throw error;
     }
-    running = true;
-    activeController = new AbortController();
-    const signal = activeController.signal;
-    if (ui) { ui.generateBtn.disabled = true; $('pb_draft').disabled = true; }
-    $('pb_cancel').disabled = false;
-    status('Отправляем промпт в Perchance…');
+    const operation = inherited ?? generation.begin('preparing', chat);
+    const {signal} = operation;
     try {
+        operation.transition('preparing');
+        status('Отправляем промпт в Perchance…');
+        const {prepare, initialNegative} = await createPromptPipeline({
+            style, prefix, negativePrompt:s.negativePrompt, diagnosticOnly,
+        });
+        operation.check();
+        if (chat && !isCurrentChat(chat)) {
+            status('Чат изменился, генерация отменена.');
+            return '';
+        }
+        let prepared;
         if(s.reviewBeforeSend){
+            operation.transition('reviewing');
             status('Проверьте промпт перед отправкой в Perchance.');
-            const edited=await reviewImagePrompt(c,{prompt:original,negative,style,prefix,count,resolution:s.resolution,reviewNotice},signal);
+            const externalNotice = route.capabilities.promptProcessing === 'reference-description'
+                ? 'Perchance rigen может добавить описание референса после отправки. Это внешняя обработка.'
+                : '';
+            const edited=await reviewImagePrompt(c,{prompt:original,negative:initialNegative,style,prepare,count,resolution:s.resolution,
+                reviewNotice:[reviewNotice,externalNotice].filter(Boolean).join(' ')},signal);
             signal.throwIfAborted();
             if(!edited){status('Создание изображения отменено до отправки.');return '';}
             if(chat && !isCurrentChat(chat)){status('Чат изменился во время проверки промпта. Запрос отменён.');return '';}
-            original=edited.prompt;composed=edited.composed;negative=edited.negative;
-        }
+            prepared=edited;
+        } else prepared=prepare(original,initialNegative);
+        const confirmed = createImageRequest(prepared, {...s, count});
         if (!diagnosticOnly) {
-            settings().lastPrompt = original;
-            ui.prompt.value = original;
+            settings().lastPrompt = prepared.prompt;
+            ui.prompt.value = prepared.prompt;
             save();
         }
-        let referenceImage;
-        if(usingReference){
-            const active=ctx(),avatar=active.characters?.[active.characterId]?.avatar;
-            if(active.groupId || !avatar || typeof active.getThumbnailUrl!=='function')throw Error('Откройте чат с одним персонажем и его аватаром.');
-            const response=await fetch(active.getThumbnailUrl('avatar',avatar),{signal});
-            if(!response.ok)throw Error('Не удалось загрузить аватар персонажа.');
-            const file=await response.blob();
-            if(!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size>5*1024*1024)throw Error('Аватар должен быть JPEG, PNG или WebP размером до 5 МБ.');
-            referenceImage=await blobToDataURL(file);signal.throwIfAborted();
-            if(!isCurrentChat(chat) || ctx().characters?.[ctx().characterId]?.avatar!==avatar)throw Error('Чат изменился, генерация отменена.');
-        }
-        for(let index=0;index<count;index++){
-            signal.throwIfAborted();
-            if(chat && !isCurrentChat(chat))break;
-            status(count>1?`Создаём изображение ${index+1} из ${count}…`:'Отправляем промпт в Perchance…');
-            const baseSeed=Number(s.seed);
-            const result = await requestImage(composed, {
-                resolution: s.resolution, negativePrompt: negative, referenceImage,
-                guidanceScale: s.guidanceScale, removeBackground: s.removeBackground,
-                seed: baseSeed>=0 ? (Number.isSafeInteger(baseSeed+index)?baseSeed+index:index) : undefined,
-                signal, mount: $('pb_transport'), onDiagnostic: diagnostic,
-                transport: s.transport,
-                channel:(popup || channelWindow)?.sessionId ? (popup || channelWindow) : undefined,
-                popup:(popup || channelWindow)?.sessionId ? null : popup || (channelWindow && !channelWindow.closed ? channelWindow : null),
-            });
-            signal.throwIfAborted();
-            if (diagnosticOnly) {
-                const src = result.dataUrl || result.url;
-                await verifyExternalImage(src, signal);
-                signal.throwIfAborted();
-                showImagePreview(src, composed);
-                status('Тест пройден. Изображение доступно в предпросмотре.');
-                return src;
-            }
-            let stored;
-            if (s.saveLocally || !result.url) {
-                try { stored = await storeImage(result, c, signal); }
-                catch (err) {
-                    signal.throwIfAborted();
-                    if (!result.url) throw err;
-                    diagnostic({ stage:'upload-unavailable', code:'local-save' });
-                    stored = { src: result.url, local: false };
+        const referenceImage = usingReference ? await loadAvatarReference(c, chat, signal) : undefined;
+        const request = referenceImage ? Object.freeze({...confirmed, referenceImage}) : confirmed;
+        const {prompt:composed, negativePrompt:negative} = request;
+        let postedCount = 0;
+        const result = await runImageBatch(operation, request.count, {
+            isCurrent: () => !chat || isCurrentChat(chat),
+            generate(index) {
+                status(count>1?`Создаём изображение ${index+1} из ${count}…`:'Отправляем промпт в Perchance…');
+                return route.generate(request, {index, signal, mount:$('pb_transport'), onDiagnostic:diagnostic});
+            },
+            save: result => resolveGeneratedImage(result, c, {saveLocally:s.saveLocally, diagnosticOnly, signal}),
+            async publish(stored, index) {
+                showImagePreview(stored.src, composed);
+                if (diagnosticOnly) {
+                    status('Тест пройден. Изображение доступно в предпросмотре.');
+                    return false;
                 }
-            } else stored = { src: result.url, local: false };
-            if (!stored.local) await verifyExternalImage(stored.src, signal);
-            showImagePreview(stored.src, composed);
-            signal.throwIfAborted();
-            let posted = false;
-            if (isCurrentChat(chat)) {
-                if (target) posted = await replaceTag(target.message, target.tag, stored.src, chat);
-                else posted = await postImageToChat(stored.src, original, chat, { negative, messageText: settings().language === 'ru'
-                    ? (count>1?`[Изображение Perchance ${index+1}/${count}]`:auto ? '[Персонаж создал изображение]' : '[Изображение Perchance]')
-                    : (count>1?`[Perchance image ${index+1}/${count}]`:auto ? '[Character generated an image]' : '[Perchance image]') });
-            }
-            results.push(stored.src);
-            status(!posted ? 'Чат изменился или не открыт. Результат остался в предпросмотре.' : stored.local ? 'Готово. Картинка сохранена в SillyTavern.' : 'Готово. В чате внешняя ссылка; локальное сохранение отключено или недоступно.');
-            if(!posted)return stored.src;
-        }
-        if(count>1 && results.length===count)status(`Готово. В чат добавлено изображений: ${results.length}.`);
-        return results.at(-1) || '';
+                let posted = false;
+                if (isCurrentChat(chat)) {
+                    if (target) posted = await replaceTag(target.message, target.tag, stored.src, chat);
+                    else posted = await postImageToChat(stored.src, prepared.prompt, chat, {negative, messageText: s.language === 'ru'
+                        ? (count>1?`[Изображение Perchance ${index+1}/${count}]`:auto ? '[Персонаж создал изображение]' : '[Изображение Perchance]')
+                        : (count>1?`[Perchance image ${index+1}/${count}]`:auto ? '[Character generated an image]' : '[Perchance image]') });
+                }
+                if (!signal.aborted) {
+                    status(!posted ? 'Чат изменился или не открыт. Результат остался в предпросмотре.' : stored.local ? 'Готово. Картинка сохранена в SillyTavern.' : 'Готово. В чате внешняя ссылка; локальное сохранение отключено или недоступно.');
+                }
+                if (posted) postedCount++;
+                return posted;
+            },
+        });
+        if (count > 1 && postedCount === count) status(`Готово. В чат добавлено изображений: ${postedCount}.`);
+        return result;
     } catch (err) {
-        if (['companion-unavailable','remote-companion-unavailable','companion-error','tab-timeout','tab-unavailable','channel-not-connected'].includes(err?.code)) channelReady = false;
-        notice((count>1?`Получено ${results.length} из ${count}. `:'')+(err?.message || String(err)), true);
+        const detail = signal.aborted ? 'Генерация отменена. Уже начатое сохранение или добавление в чат могло завершиться.' : (err?.message || String(err));
+        notice((count>1?`Получено ${operation.completed} из ${count}. `:'')+detail, !signal.aborted);
         throw err;
     } finally {
-        running = false;
-        activeController = null;
-        $('pb_cancel').disabled = true;
-        if (ui) { ui.generateBtn.disabled = false; $('pb_draft').disabled = false; }
+        if (!inherited) operation.finish();
     }
 }
 
@@ -378,7 +416,7 @@ function syncAutoTool() {
                 prompt: { type: 'string', description: 'Detailed visual prompt describing subjects, appearance, setting, clothing, pose, lighting and composition.' },
             }, required: ['prompt'],
         },
-        shouldRegister: () => !!settings().autoTool && channelAvailable() && !ctx().extensionSettings.sd?.function_tool && !ctx().extensionSettings.sd?.interactive_mode,
+        shouldRegister: () => !!settings().autoTool && selectedRoute().connection === 'ready' && !ctx().extensionSettings.sd?.function_tool && !ctx().extensionSettings.sd?.interactive_mode,
         action: async args => {
             assertToolExclusive();
             const prompt = String(args?.prompt || '').trim();
@@ -388,34 +426,27 @@ function syncAutoTool() {
         },
     });
 }
-async function draftFromChat(nativeMode = null,{throwEmpty=false}={}) {
-    if (running || drafting) { status('Сначала заверши предыдущую генерацию.', true); return; }
+async function draftFromChat(nativeMode = null,{throwEmpty=false, operation: inherited}={}) {
+    if ((!inherited && generation.active) || provider.connecting) { status('Сначала заверши предыдущую генерацию.', true); return; }
     const c = ctx();
-    const chat = captureChat(c);
+    const chat = inherited?.chat ?? captureChat(c);
     if (!c.chat?.length) { status('Открой диалог с персонажем.', true); return; }
-    $('pb_draft').disabled = true;
-    drafting = true;
+    const operation = inherited ?? generation.begin('drafting', chat);
     status('SillyTavern составляет промпт по текущему чату…');
     try {
-        let instruction = promptStrategy(settings().promptStrategy);
-        if (nativeMode === 'cast') instruction += ' Show all visually relevant characters together in one group composition. Describe each person distinctly and their positions relative to one another.';
-        if (typeof nativeMode === 'number' && nativeMode !== 3) {
-            const template = c.extensionSettings.sd?.prompts?.[nativeMode];
-            if (!template) throw Error('Шаблон Image Generation не загружен. Открой настройки штатного расширения.');
-            instruction = c.substituteParams(String(template));
-        }
         diagnostic({stage:'prompt-request',mode:nativeMode === null ? 'scene' : nativeMode});
-        const answer = nativeMode===3 ? [...c.chat].reverse().find(m=>!m.is_system && typeof m.mes==='string' && m.mes.trim())?.mes : await requestChatPrompt(c,instruction,{
-            tokens:settings().promptTokens,onDiagnostic:diagnostic,
+        const draft = requestImageDraft(c,{
+            mode:nativeMode, strategy:settings().promptStrategy, tokens:settings().promptTokens, onDiagnostic:diagnostic,
             assertActive:() => {
-                if (chatFlow?.cancelled) throw Error('Подготовка промпта отменена.');
+                operation.check();
                 if (!isCurrentChat(chat)) throw Error('Чат изменился во время составления промпта; результат отброшен.');
             },
         });
+        const answer = nativeMode === 3 ? draft : await draft;
+        operation.check();
         diagnostic({stage:'prompt-response',textChars:String(answer ?? '').trim().length});
         if (!isCurrentChat(chat)) throw Error('Чат изменился во время составления промпта; результат отброшен.');
-        if(nativeMode===3 && String(answer||'').trim().length>2000)throw Error('Последнее сообщение длиннее 2000 символов. Используй режим с подготовкой промпта.');
-        const prompt = nativeMode===3?String(answer||'').trim():String(answer || '').replace(/^```(?:\w+)?\s*|```$/g, '').trim().slice(0, 1700);
+        const prompt = normalizeImageDraft(answer, nativeMode);
         if (!prompt) throw Error('SillyTavern вернул пустой служебный ответ. Нажми «Тест основной модели без диалога» и скопируй диагностику. Это еще не доказывает ошибку instruct-шаблона.');
         ui.prompt.value = prompt;
         settings().lastPrompt = prompt;
@@ -423,52 +454,48 @@ async function draftFromChat(nativeMode = null,{throwEmpty=false}={}) {
         status('Промпт составлен. Теперь можешь исправить его, выбрать стиль и сгенерировать.');
         return prompt;
     } catch (err) {
+        if (operation.signal.aborted) { notice('Запрос Perchance отменен.'); return; }
         if (err.code === 'empty-model-prompt') {
             diagnostic({stage:'prompt-response',textChars:0});
             if (throwEmpty) throw err;
         }
         notice('Ошибка составления промпта: ' + (err.message || err), true);
     }
-    finally { drafting = false; $('pb_draft').disabled = false; }
+    finally { if (!inherited) operation.finish(); }
 }
 
 function cancelGeneration() {
-    if (chatFlow) {
-        chatFlow.cancelled = true;
-        if (chatFlow.stage === 'draft') ctx().stopGeneration?.();
-    }
-    activeController?.abort();
+    const operation = generation.cancel();
+    if (!operation) return;
+    if (operation.phase === 'drafting' && operation.chat && isCurrentChat(operation.chat)) ctx().stopGeneration?.();
+    status('Генерация отменена. Дожидаемся завершения текущего шага.');
 }
 
 /** Chat actions never open windows. Only use a channel explicitly connected by the user. */
 async function generateFromChat(mode = null) {
-    if (running || drafting || chatFlow) { notice('Perchance уже выполняет запрос.',true); return ''; }
-    try { requireChannel(); } catch { return ''; }
+    if (generation.active || provider.connecting) { notice('Perchance уже выполняет запрос.',true); return ''; }
+    let route;
+    try { route = requireRoute(); } catch { return ''; }
     const chat = captureChat();
     if (!chat.id || !chat.messages?.length) { notice('Открой диалог с сообщениями.',true); return ''; }
-    const reserved = settings().transport === 'tab' ? channelWindow : null;
-    const flow = {stage:'draft',cancelled:false};
-    chatFlow = flow;
-    $('pb_cancel').disabled = false;
+    const operation = generation.begin('drafting', chat);
     notice('Perchance: SillyTavern составляет промпт из диалога…');
     try {
         let prompt,forceReview=false;
-        try{prompt=await draftFromChat(mode,{throwEmpty:true});}
+        try{prompt=await draftFromChat(mode,{throwEmpty:true,operation});}
         catch(error){
             if(error.code!=='empty-model-prompt')throw error;
             prompt='';forceReview=true;
         }
-        if (flow.cancelled || (!prompt && !forceReview) || !isCurrentChat(chat)) {
-            if (flow.cancelled) notice('Запрос Perchance отменен.');
+        if (operation.signal.aborted || (!prompt && !forceReview) || !isCurrentChat(chat)) {
             return '';
         }
-        flow.stage = 'image';
-        const src = await generate(prompt,null,{popup:reserved,forceReview,
+        const src = await generate(prompt,null,{route,forceReview,operation,
             reviewNotice:forceReview?'Текстовая модель вернула пустой ответ. Введите описание вручную или отмените. Повторный запрос к модели не выполнялся.':''});
         notice(ui.status.textContent);
         return src;
     } catch { return ''; /* generate already notified */ }
-    finally { chatFlow = null; $('pb_cancel').disabled = true; }
+    finally { operation.finish(); }
 }
 
 function addChatActions() {
@@ -521,11 +548,10 @@ function setImageCount(value,persist=true){
 }
 
 async function probePromptModel() {
-    if (running || drafting) { status('Сначала заверши предыдущую операцию.', true); return; }
+    if (generation.active || provider.connecting) { status('Сначала заверши предыдущую операцию.', true); return; }
     const c = ctx();
     if (typeof c.generateRawData !== 'function') { notice('В этой версии SillyTavern нет generateRawData.',true); return; }
-    drafting = true;
-    $('pb_model_test').disabled = true;
+    const operation = generation.begin('drafting');
     status('Один тестовый запрос основной модели без истории чата…');
     diagnostic({stage:'model-probe-start',responseTokens:2048});
     try {
@@ -535,6 +561,7 @@ async function probePromptModel() {
             systemPrompt:'You are a concise image prompt writer. Return a final answer as plain text.',
             responseLength:2048,
         });
+        operation.check();
         const summary = summarizeModelProbe(data);
         diagnostic({stage:'model-probe-result',...summary});
         if (summary.textChars) status(`Тест: ответ получен (${summary.textChars} символов). Сравни его с prompt-response в диагностике: параметры контекстного запроса или обработка quiet могут отличаться.`);
@@ -543,7 +570,7 @@ async function probePromptModel() {
     } catch {
         diagnostic({stage:'model-probe-error',code:'request-failed'});
         notice('Тест основной модели завершился ошибкой. Проверь стандартное уведомление SillyTavern/API; ответ и личные данные в журнал не записаны.',true);
-    } finally { drafting = false; $('pb_model_test').disabled = false; }
+    } finally { operation.finish(); }
 }
 
 function captureNativePrompt(data) {
@@ -555,7 +582,7 @@ function captureNativePrompt(data) {
     // Observation only. Never start a second backend from SD_PROMPT_PROCESSING.
 }
 async function onMessageRendered(id) {
-    if (!settings().autoTags || settings().autoTool || running || ctx().extensionSettings.sd?.function_tool || ctx().extensionSettings.sd?.interactive_mode) return;
+    if (!settings().autoTags || settings().autoTool || generation.active || provider.connecting || ctx().extensionSettings.sd?.function_tool || ctx().extensionSettings.sd?.interactive_mode) return;
     const c = ctx();
     const message = c.chat?.[id];
     if (!message || message.is_user || message.is_system || processedMessages.has(message)) return;
@@ -597,7 +624,7 @@ function addPanel() {
     panel.id = 'perchance_bridge_panel';
     panel.innerHTML = `
     <div class="inline-drawer">
-      <div class="inline-drawer-toggle inline-drawer-header"><b>Perchance Bridge 0.9.2</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
+      <div class="inline-drawer-toggle inline-drawer-header"><b>Perchance Bridge ${VERSION}</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
       <div class="inline-drawer-content pb-root">
         <label for="pb_language">Language / Язык</label><select id="pb_language" class="text_pole"><option value="en">English</option><option value="ru">Русский</option></select>
         <div class="pb-intro">SillyTavern → промпт → Perchance → картинка в чат</div>
@@ -614,6 +641,7 @@ function addPanel() {
         <details><summary>Референс изображения</summary>
           <p class="pb-small">Аватар текущего персонажа и промпт передаются в Perchance rigen через companion. Сайт описывает референс; точное сходство не гарантируется. Групповые чаты не поддерживаются. После изменения режима подключите канал заново.</p>
           <label class="pb-check"><input id="pb_reference_use" type="checkbox"> Использовать аватар персонажа как референс Perchance</label>
+          <div class="pb-small">Perchance rigen может добавить описание референса после отправки. Это внешняя обработка.</div>
         </details>
         <label for="pb_prompt_strategy">Стратегия промпта по диалогу</label>
         <select id="pb_prompt_strategy" class="text_pole"><option value="legacy">Legacy</option><option value="flux">FLUX Optimized</option><option value="klein">Klein Optimized</option><option value="artDirector">Art Director</option><option value="hybrid">Hybrid</option></select>
@@ -778,19 +806,21 @@ function addPanel() {
     });
     $('pb_image_import').addEventListener('change', async e => {
         const file = e.target.files?.[0];
-        if (!file || running || drafting) return;
+        if (!file || generation.active || provider.connecting) return;
         const c = ctx(), chat = captureChat(c);
-        running = true; activeController = new AbortController(); $('pb_cancel').disabled = false;
+        const operation = generation.begin('saving', chat);
         try {
             if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 15*1024*1024) throw Error('Нужен PNG, JPEG или WebP до 15 МБ');
             const result = { dataUrl: await blobToDataURL(file) };
-            const stored = await storeImage(result, c, activeController.signal);
-            activeController.signal.throwIfAborted();
+            operation.check();
+            const stored = await storeImage(result, c, operation.signal);
+            operation.transition('publishing');
             ui.preview.src = stored.src; ui.preview.hidden = false; ui.link.href = stored.src; ui.link.hidden = false;
             const posted = await postImageToChat(stored.src, ui.prompt.value, chat);
+            operation.check();
             status(posted ? 'Импортированное изображение сохранено и прикреплено.' : 'Чат изменился. Изображение осталось в предпросмотре.');
         } catch (err) { notice(err.message, true); }
-        finally { running = false; activeController = null; $('pb_cancel').disabled = true; e.target.value = ''; }
+        finally { operation.finish(); e.target.value = ''; }
     });
     $('pb_from_native').addEventListener('click', () => {
         ui.prompt.value = s.lastNativePrompt;
@@ -845,7 +875,7 @@ function initialize() {
         if (t?.CHAT_CHANGED) c.eventSource.on(t.CHAT_CHANGED, () => { chatRevision++; });
         if (t?.CHARACTER_MESSAGE_RENDERED) c.eventSource.on(t.CHARACTER_MESSAGE_RENDERED, onMessageRendered);
         if (t?.SD_PROMPT_PROCESSING) c.eventSource.on(t.SD_PROMPT_PROCESSING, captureNativePrompt);
-        console.info('[Perchance Bridge] v0.9.2 loaded');
+        console.info(`[Perchance Bridge] v${VERSION} loaded`);
     } catch (err) { initialized = false; console.error('[Perchance Bridge] Ошибка инициализации:', err); }
 }
 const c = ctx(), eventTypes = c.eventTypes ?? c.event_types;

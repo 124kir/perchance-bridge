@@ -20,3 +20,6 @@ node_modules/
 !.env.example
 Thumbs.db
 .DS_Store
+
+# Private local module
+prompt-modifications.mjs

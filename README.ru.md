@@ -46,7 +46,7 @@
 
 ## Быстрый старт
 
-Нужны SillyTavern **1.19.0 или новее**, браузер с менеджером userscript и доступ к Perchance. Companion работает с локальным SillyTavern на `localhost` или `127.0.0.1`. Расширение **0.9.2** использует companion **0.6.1**. [Список изменений](CHANGELOG.md)
+Нужны SillyTavern **1.19.0 или новее**, браузер с менеджером userscript и доступ к Perchance. Companion работает с локальным SillyTavern на `localhost` или `127.0.0.1`. Расширение **0.9.3** использует companion **0.6.1**. [Список изменений](CHANGELOG.md)
 
 1. В SillyTavern откройте **Extensions → Install extension** и укажите `https://github.com/124kir/perchance-bridge`, либо поместите репозиторий в `public/scripts/extensions/third-party/perchance-bridge`. Обновите страницу.
 2. Установите менеджер userscript в том же браузере. Создайте скрипт из содержимого [perchance-companion.user.js](perchance-companion.user.js), сохраните его и разрешите хосты из его метаданных. При обновлении замените старый скрипт версией 0.6.1.
