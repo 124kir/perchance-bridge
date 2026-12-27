@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Perchance Bridge — return result to local SillyTavern
 // @namespace perchance-bridge-local
-// @version 0.6.1
+// @version 0.6.2
 // @description Explicit cross-tab channel for Perchance and local SillyTavern. Does not read chat DOM, cookies or keys.
 // @match https://perchance.org/perchance-ai-api*
 // @match https://a485ca10d45752b37a2b42b5434df493.perchance.org/perchance-ai-api*
@@ -10,6 +10,7 @@
 // @match https://localhost/*
 // @match http://127.0.0.1/*
 // @match https://127.0.0.1/*
+// @include /^https?:\/\/(?:10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2})(?::\d+)?\//
 // @run-at document-start
 // @grant GM_setValue
 // @grant GM_deleteValue
@@ -26,9 +27,13 @@
         try{parentOrigin=location.ancestorOrigins?.[0] || new URL(document.referrer).origin;}catch{return;}
         if(window.parent===window || parentOrigin!=='https://perchance.org')return;
     }else if(window.top!==window)return;
-    const CLIENT='perchance-bridge-client-v2',COMPANION='perchance-bridge-companion-v2';
+    const CLIENT='perchance-bridge-client-v2',COMPANION='perchance-bridge-companion-v2',VERSION='0.6.2';
     const validId=id=>typeof id==='string' && /^[a-f0-9]{32}$/i.test(id);
-    const localOrigin=origin=>/^https?:\/\/(localhost|127\.0\.0\.1)(?::\d+)?$/.test(origin);
+    const localOriginPattern=/^https?:\/\/(?:localhost|127\.0\.0\.1|10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2})(?::\d+)?$/;
+    function localOrigin(origin){
+        try { return new URL(origin).origin===origin && localOriginPattern.test(origin); }
+        catch { return false; }
+    }
     const key=(session,direction)=>`perchance-bridge-v2:${session}:${direction}`;
     const supported=()=>typeof GM_setValue==='function' && typeof GM_deleteValue==='function' && typeof GM_addValueChangeListener==='function' && typeof GM_removeValueChangeListener==='function';
     const fresh=p=>p && Number.isFinite(p.sentAt) && Math.abs(Date.now()-p.sentAt)<15000;
@@ -59,7 +64,7 @@
                     GM_deleteValue(key(paired,'status'));
                     post(paired,value);
                 });
-                post(session,{kind:'local-ready',version:'0.6.1'});
+                post(session,{kind:'local-ready',version:VERSION});
                 return;
             }
             if(p.sessionId!==session || !validId(p.id))return;
@@ -116,7 +121,7 @@
                     };status({kind:'accepted',id:p.id});waitReference();
                 }catch{active=null;status({kind:'bridge-error',id:p.id});}
             });
-            status({kind:'ready',version:'0.6.1',reference:true});
+            status({kind:'ready',version:VERSION,reference:true});
         };
         const observe=()=>{
             if(document.documentElement){readinessObserver=new MutationObserver(start);readinessObserver.observe(document.documentElement,{childList:true,subtree:true});}
@@ -197,5 +202,5 @@
     });
     // Keep compatibility with an API deployment that renders JSON in the outer document.
     watchJsonResponse();
-    status({kind:'ready',version:'0.6.1'});
+    status({kind:'ready',version:VERSION});
 })();

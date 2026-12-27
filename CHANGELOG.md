@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4
+
+- Support SillyTavern on private IPv4 addresses over LAN HTTP and HTTPS with companion 0.6.2.
+
 ## 0.9.3
 
 - Bring the 0.9.2 reliability fixes and all five dialogue prompt strategies onto one baseline. Legacy remains the default, with existing explicit strategy choices preserved.

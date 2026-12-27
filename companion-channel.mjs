@@ -2,13 +2,24 @@
 const CLIENT = 'perchance-bridge-client-v2';
 const COMPANION = 'perchance-bridge-companion-v2';
 const sessionPattern = /^[a-f0-9]{32}$/i;
-const idFor = win => (win.crypto?.randomUUID?.() || '').replaceAll('-','');
+const localOriginPattern = /^https?:\/\/(?:localhost|127\.0\.0\.1|10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2})(?::\d+)?$/;
 const fail = (code,message) => Object.assign(new Error(message),{code});
-const localOrigin = origin => /^https?:\/\/(localhost|127\.0\.0\.1)(?::\d+)?$/.test(origin);
+function localOrigin(origin) {
+    try { return new URL(origin).origin === origin && localOriginPattern.test(origin); }
+    catch { return false; }
+}
+
+function idFor(win) {
+    if (win.crypto?.randomUUID) return win.crypto.randomUUID().replaceAll('-', '');
+    // On LAN HTTP, browsers expose getRandomValues but not randomUUID.
+    if (!win.crypto?.getRandomValues) return '';
+    const bytes = win.crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
 export function connectStorageChannel(options = {}, env = {}) {
     const win=env.window || window;
-    if (!localOrigin(win.location.origin)) return Promise.reject(fail('origin','Нужен локальный SillyTavern: localhost или 127.0.0.1.'));
+    if (!localOrigin(win.location.origin)) return Promise.reject(fail('origin','Открой SillyTavern через localhost, 127.0.0.1 или частный IPv4-адрес.'));
     return new Promise((resolve,reject)=>{
         const sessionId=idFor(win);
         if (!sessionPattern.test(sessionId)) {reject(fail('crypto','Браузер не предоставил безопасный ID канала.'));return;}
@@ -29,13 +40,13 @@ export function connectStorageChannel(options = {}, env = {}) {
                 try {popup=win.open(`https://perchance.org/${options.reference?'rigen':'perchance-ai-api'}?${params}`,'_blank');} catch{}
                 if(!popup)finish(fail('popup-blocked','Браузер заблокировал вкладку подключения Perchance.'));
             }
-            if(packet.kind==='ready' && (!options.reference || packet.reference===true)){companionVersion=['0.5.0','0.6.0','0.6.1'].includes(packet.version)?packet.version:null;finish();}
+            if(packet.kind==='ready' && (!options.reference || packet.reference===true)){companionVersion=['0.5.0','0.6.0','0.6.1','0.6.2'].includes(packet.version)?packet.version:null;finish();}
             if(packet.kind==='bridge-error')finish(fail('manager-api','Менеджер userscript не предоставил API обмена между вкладками.'));
         };
         win.addEventListener('message',receive);
         timer=win.setTimeout(()=>finish(fail(localReady?'remote-companion-unavailable':'local-companion-unavailable',localReady
             ?'Companion работает в SillyTavern, но не подтвердил связь со вкладкой Perchance.'
-            :'Companion 0.6.1 не запущен на localhost. Обнови установленный userscript и разреши его выполнение на этой странице.')),env.handshakeMs || 15000);
+            :'Companion не запущен на этой странице SillyTavern. Установи версию 0.6.2 и разреши её выполнение в этом браузере.')),env.handshakeMs || 15000);
         win.postMessage({api:CLIENT,kind:'init',sessionId},win.location.origin);
     });
 }
@@ -43,8 +54,10 @@ export function connectStorageChannel(options = {}, env = {}) {
 export function requestStorageImage(prompt,options={},env={}) {
     const win=env.window || window,sessionId=options.channel?.sessionId;
     if(!localOrigin(win.location.origin) || !sessionPattern.test(sessionId || ''))return Promise.reject(fail('channel-not-connected','Нет подключенного userscript-канала.'));
+    const id=idFor(win);
+    if(!sessionPattern.test(id))return Promise.reject(fail('crypto','Браузер не предоставил безопасный ID запроса.'));
     return new Promise((resolve,reject)=>{
-        const id=idFor(win);let ended=false,timer,ackTimer;
+        let ended=false,timer,ackTimer;
         const signal=options.signal;
         const send = (kind,extra={}) => win.postMessage({api:CLIENT,kind,sessionId,id,...extra},win.location.origin);
         const finish = (error,value) => {

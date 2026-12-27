@@ -46,12 +46,14 @@
 
 ## Быстрый старт
 
-Нужны SillyTavern **1.19.0 или новее**, браузер с менеджером userscript и доступ к Perchance. Companion работает с локальным SillyTavern на `localhost` или `127.0.0.1`. Расширение **0.9.3** использует companion **0.6.1**. [Список изменений](CHANGELOG.md)
+Нужны SillyTavern **1.19.0 или новее**, браузер с менеджером userscript и доступ к Perchance. Companion поддерживает `localhost`, `127.0.0.1` и частные IPv4-адреса. Для подключения по локальной сети нужна версия companion **0.6.2**. [Список изменений](CHANGELOG.md)
 
 1. В SillyTavern откройте **Extensions → Install extension** и укажите `https://github.com/124kir/perchance-bridge`, либо поместите репозиторий в `public/scripts/extensions/third-party/perchance-bridge`. Обновите страницу.
-2. Установите менеджер userscript в том же браузере. Создайте скрипт из содержимого [perchance-companion.user.js](perchance-companion.user.js), сохраните его и разрешите хосты из его метаданных. При обновлении замените старый скрипт версией 0.6.1.
+2. Установите менеджер userscript в том же браузере. Создайте скрипт из содержимого [perchance-companion.user.js](perchance-companion.user.js), сохраните его и разрешите адреса из его метаданных. Если companion уже установлен, замените его содержимое версией 0.6.2.
 3. Откройте **Extensions → Perchance Bridge** и нажмите **Connect channel — open Perchance tab**. При необходимости самостоятельно пройдите проверку доступа Perchance и оставьте вкладку открытой.
 4. Введите описание и нажмите **Generate image** либо выберите действие Perchance в меню расширений чата. Проверьте промпт и подтвердите отправку.
+
+На телефоне откройте SillyTavern по локальному IP компьютера, например `http://192.168.31.213:8000`. Установите companion в менеджере userscript на телефоне и подключите канал там же. Вкладку Perchance оставьте открытой в этом браузере.
 
 Для промпта по диалогу сначала настройте текстовую модель в SillyTavern. `/perchance a red fox in the forest` использует указанный текст, а `/perchance` составляет промпт по чату. `/perchance-face` выбирает портрет, `/perchance-raw-last` использует последнее несистемное сообщение без запроса к модели. Встроенный `/sd` работает с отдельным бэкендом.
 

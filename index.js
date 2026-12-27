@@ -10,7 +10,7 @@ import { createGenerationController, runImageBatch } from './generation-controll
 import { createPerchanceProvider } from './perchance-provider.mjs';
 
 const KEY = 'perchance_bridge';
-const VERSION = '0.9.3';
+const VERSION = '0.9.4';
 const TOOL_NAME = 'GeneratePerchanceImage';
 const DEFAULTS = {
     resolution: '768x768', negativePrompt: '', guidanceScale: 7, autoTags: false,
@@ -631,8 +631,8 @@ function addPanel() {
         <div id="pb_channel">Канал еще не проверен реальной генерацией в этой сессии</div>
         <button id="pb_connect" class="menu_button">Подключить канал — открыть вкладку Perchance</button>
         <div class="pb-small">Только эта кнопка открывает вкладку. Команды, меню чата и инструмент ИИ не открывают окна; без подтвержденного канала они не запускают генерацию.</div>
-        <label for="pb_transport_mode">Транспорт</label><select id="pb_transport_mode" class="text_pole"><option value="tab">Рабочая вкладка + companion 0.6.1</option><option value="iframe">iframe — экспериментальная диагностика</option></select>
-        <p class="pb-warning">Нужен обновленный companion 0.6.1 на localhost, perchance.org и во вложенном iframe генератора. Он использует обмен данными менеджера userscript между вкладками; window.opener не требуется. Транспортные значения удаляются сразу после отправки. Переписку, cookies и ключи companion не читает.</p>
+        <label for="pb_transport_mode">Транспорт</label><select id="pb_transport_mode" class="text_pole"><option value="tab">Рабочая вкладка + companion 0.6.2</option><option value="iframe">iframe — экспериментальная диагностика</option></select>
+        <p class="pb-warning">Установи companion 0.6.2 в том же браузере, где открыт SillyTavern. Разреши ему работать на странице SillyTavern, на perchance.org и во вложенном генераторе. Для телефона открой SillyTavern по частному IP компьютера.</p>
         <div class="pb-actions"><a class="menu_button" href="https://perchance.org/perchance-ai-api" target="_blank" rel="noopener noreferrer">Проверить доступ в обычной вкладке</a><button id="pb_test" class="menu_button">Тест: красное яблоко</button></div>
         <div class="pb-small">Серия создаётся последовательно, по одной картинке за запрос. Отмена останавливает оставшиеся. Повторов после ошибок нет.</div>
         <div class="pb-section-title">Промпт изображения</div>

@@ -19,7 +19,7 @@ test('reference iframe sends image via site controls and returns generated image
   querySelector(sel){if(sel==='#refPreview')return preview;if(sel==='#clearRefBtn')return null;return elements[sel.slice(1)]||null;},
   querySelectorAll(sel){return sel==='#sizeSeg button'?[size]:[];},
   getElementById:id=>elements[id],addEventListener(){}};
- const loc=new URL('https://c55253ccc7ba7b68505c6a5a13389daa.perchance.org/rigen?pbSession='+session+'&pbReturnOrigin=http%3A%2F%2Flocalhost%3A8000');
+ const loc=new URL('https://c55253ccc7ba7b68505c6a5a13389daa.perchance.org/rigen?pbSession='+session+'&pbReturnOrigin=http%3A%2F%2F192.168.31.213%3A8000');
  const win={parent:{},top:{},addEventListener(){}};win.parent=win.top;
  const context={window:win,location:loc,document,URL,URLSearchParams,Date,Uint8Array,atob,Event:class{constructor(type){this.type=type;}},File:class{},DataTransfer:class{constructor(){this.files=[];this.items={add:file=>this.files.push(file)};}},setTimeout:fn=>queueMicrotask(fn),
  GM_setValue:(k,v)=>{storage.set(k,v);events.push(v);},GM_deleteValue:k=>storage.delete(k),

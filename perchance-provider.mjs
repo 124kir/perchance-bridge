@@ -9,7 +9,7 @@ const commonCapabilities = Object.freeze({
 });
 const imageApi = Object.freeze({...commonCapabilities, references:0, promptProcessing:null, removeBackground:true});
 const rigen = Object.freeze({...commonCapabilities, references:1, promptProcessing:'reference-description', removeBackground:false});
-const batchVersions = new Set(['0.5.0', '0.6.0', '0.6.1']);
+const batchVersions = new Set(['0.5.0', '0.6.0', '0.6.1', '0.6.2']);
 const disconnectCodes = new Set([
     'companion-unavailable', 'remote-companion-unavailable', 'companion-error', 'tab-timeout',
     'tab-unavailable', 'channel-not-connected',

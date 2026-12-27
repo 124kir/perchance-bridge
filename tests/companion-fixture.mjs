@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 const source=await readFile(new URL('../perchance-companion.user.js',import.meta.url),'utf8');
-export function fixture({asyncStorage=false}={}) {
+export function fixture({asyncStorage=false,localUrl='http://localhost:8000/',localCrypto={randomUUID}}={}) {
  const store=new Map(), subscriptions=new Map(), expiry=[];let serial=0,remote=null,openerReads=0;
  const bus={
   subscribe(owner,key,callback){const id=++serial;subscriptions.set(id,{owner,key,callback});return id;},
@@ -16,7 +16,7 @@ export function fixture({asyncStorage=false}={}) {
   const parsed=new URL(url),listeners=new Map(),posts=[],frame={};let navigation='';
   const location={origin:parsed.origin,pathname:parsed.pathname,search:parsed.search,assign:url=>navigation=url};
   const observers=[],domEvents=new Map();let response=initialResponse;
-  const win={location,crypto:{randomUUID},setTimeout:(cb,ms)=>{const timer=setTimeout(cb,ms);timer.unref();return timer;},clearTimeout,
+  const win={location,crypto:owner==='local'?localCrypto:{randomUUID},setTimeout:(cb,ms)=>{const timer=setTimeout(cb,ms);timer.unref();return timer;},clearTimeout,
    addEventListener:(name,f)=>{if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(f);},
    removeEventListener:(name,f)=>listeners.get(name)?.delete(f),
    postMessage(data,origin){assert.equal(origin,location.origin);posts.push(data);for(const f of [...(listeners.get('message') || [])])f({source:win,origin,data});},
@@ -35,6 +35,6 @@ export function fixture({asyncStorage=false}={}) {
   vm.runInNewContext(source,api);
   return {win,posts,frame,observers,setResponse(value){response=JSON.stringify(value);for(const o of observers)if(o.active)o.cb();},domReady(){api.document.documentElement={};domEvents.get('DOMContentLoaded')?.();},emit:data=>{for(const f of [...(listeners.get('message') || [])])f(data);},get navigation(){return navigation;}};
  }
- const local=boot('http://localhost:8000/','local');
+ const local=boot(localUrl,'local');
  return {local,store,bus,boot,get remote(){return remote;},navigate(){const url=remote.navigation;bus.drop('remote');remote=boot(url,'remote');return remote;},expire(){for(const cb of expiry)cb();},get openerReads(){return openerReads;}};
 }

@@ -135,7 +135,7 @@ try {
         return {api:c.mainApi,online:c.onlineStatus,version:document.querySelector('#pb_generate').closest('.inline-drawer')?.querySelector('b')?.textContent};
     });
     console.log('SETUP',JSON.stringify(setup));
-    assert.equal(setup.version,'Perchance Bridge 0.9.3');
+    assert.equal(setup.version,'Perchance Bridge 0.9.4');
     const traces={};
     const run=async (label, change, candidate=false)=>{
         const before=captured.length;

@@ -46,12 +46,14 @@ Both use the same unedited automatic draft. The reference route sends the avatar
 
 ## Quick start
 
-Requires SillyTavern **1.19.0 or newer**, a browser with a userscript manager, and access to Perchance. The tab-based companion supports local SillyTavern on `localhost` or `127.0.0.1`. Extension version **0.9.3** uses companion **0.6.1**. See the [changelog](CHANGELOG.md).
+Requires SillyTavern **1.19.0 or newer**, a browser with a userscript manager, and access to Perchance. The tab-based companion supports `localhost`, `127.0.0.1`, and private IPv4 addresses. LAN access requires companion **0.6.2**. See the [changelog](CHANGELOG.md).
 
 1. In SillyTavern's **Extensions → Install extension**, enter `https://github.com/124kir/perchance-bridge`, or place this repository in `public/scripts/extensions/third-party/perchance-bridge`. Refresh SillyTavern.
-2. Install a userscript manager in the same browser. Create a userscript using the contents of [perchance-companion.user.js](perchance-companion.user.js), save it, and allow the hosts listed in its metadata. When upgrading, replace the old script with version 0.6.1.
+2. Install a userscript manager in the same browser. Create a userscript using the contents of [perchance-companion.user.js](perchance-companion.user.js), save it, and allow the addresses listed in its metadata. If the companion is already installed, replace its contents with version 0.6.2.
 3. Open **Extensions → Perchance Bridge** and select **Connect channel — open Perchance tab**. Complete any Perchance access check yourself and keep that tab open.
 4. Enter a description and choose **Generate image**, or choose a Perchance action from the chat extensions menu. Review the prompt and confirm.
+
+On a phone, open SillyTavern using the computer's private IP address, for example `http://192.168.31.213:8000`. Install the companion in the phone's userscript manager, connect the channel there, and keep the Perchance tab open in that browser.
 
 For a chat-based draft, configure a text model in SillyTavern first. `/perchance a red fox in the forest` uses a supplied prompt; `/perchance` drafts from the chat. `/perchance-face` uses the portrait mode, and `/perchance-raw-last` uses the last non-system message without calling the text model. The built-in `/sd` remains a separate backend.
 
